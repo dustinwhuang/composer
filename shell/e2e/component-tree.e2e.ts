@@ -259,7 +259,9 @@ test.describe('Component Tree Panel', () => {
     });
     const chatPanel = page.locator('a2ui-composer-chat-panel');
     const pendingBar = chatPanel.getByRole('region', {name: 'Pending component comments'});
-    const pendingCommentButton = pendingBar.getByRole('button', {name: /^Button #book_button/});
+    const pendingPill = pendingBar.getByRole('button', {name: '1 comment'});
+    const pendingPopover = page.getByRole('dialog', {name: 'Pending component comments'});
+    const pendingCommentButton = pendingPopover.getByRole('button', {name: /^Button #book_button/});
 
     await test.step('open Component Tree without opening comment dialog on row selection', async () => {
       await page.goto(`/?renderer=${RENDERER_URLS.angular}`);
@@ -270,7 +272,7 @@ test.describe('Component Tree Panel', () => {
       await expect(commentDialog).toHaveCount(0);
     });
 
-    await test.step('add a comment via the dialog and verify pending state in Gemini Chat', async () => {
+    await test.step('add a comment via the dialog and verify pending pill and popover in Gemini Chat', async () => {
       await addCommentButton.click();
       await expect(commentDialog).toBeVisible();
       await expect(commentDialog).toContainText('Comment on Button #book_button');
@@ -282,10 +284,16 @@ test.describe('Component Tree Panel', () => {
       await expect(editCommentButton).toHaveCSS('opacity', '1');
       await expect(editCommentButton.locator('mat-icon')).toHaveText('comment');
       await expect(pendingBar).toBeVisible();
-      await expect(pendingBar.getByRole('button', {name: '1 comment to send'})).toBeVisible();
+      await expect(pendingPill).toBeVisible();
+      await expect(pendingPopover).toHaveCount(0);
+
+      await pendingPill.click();
+      await expect(pendingPopover).toBeVisible();
       await expect(pendingCommentButton).toContainText(
         'Make this button primary and rename to Reserve',
       );
+      await pendingPill.click();
+      await expect(pendingPopover).toHaveCount(0);
       await expect(chatPanel.getByRole('button', {name: 'Send prompt'})).toBeEnabled();
     });
 
@@ -295,6 +303,9 @@ test.describe('Component Tree Panel', () => {
       await commentInput.fill('Use outlined style');
       await commentDialog.getByRole('button', {name: 'Save', exact: true}).click();
       await expect(commentDialog).toBeHidden();
+
+      await pendingPill.hover();
+      await expect(pendingPopover).toBeVisible();
       await expect(pendingCommentButton).toContainText('Use outlined style');
     });
 
@@ -305,7 +316,10 @@ test.describe('Component Tree Panel', () => {
       await expect(bookButtonRow).toHaveAttribute('aria-selected', 'false');
 
       await page.getByRole('tab', {name: 'Rendered A2UI Preview'}).click();
+      await pendingPill.click();
+      await expect(pendingPopover).toBeVisible();
       await pendingCommentButton.click();
+      await expect(pendingPopover).toHaveCount(0);
       await expect(page.getByRole('tab', {name: 'Component Tree', selected: true})).toBeVisible();
       await expect(bookButtonRow).toHaveAttribute('aria-selected', 'true');
       await expect(commentDialog).toHaveCount(0);

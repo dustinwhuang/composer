@@ -1496,6 +1496,8 @@ describe('ComposerWorkspace Dashboard', () => {
 
         const loader = TestbedHarnessEnvironment.loader(fixture);
         const chatPanelHarness = await loader.getHarness(ChatPanelHarness);
+        await chatPanelHarness.openPendingComments();
+        fixture.detectChanges();
         await chatPanelHarness.clickPendingCommentAt(0);
         fixture.detectChanges();
 

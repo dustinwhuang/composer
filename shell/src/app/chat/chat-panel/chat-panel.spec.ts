@@ -1423,7 +1423,7 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       expect(await harness.hasPendingCommentsBar()).toBe(false);
     });
 
-    it('renders a queued comment expanded by default with a singular summary', async () => {
+    it('renders a queued comment as a closed compact pill by default and opens on toggle', async () => {
       componentComments.setComment({
         surfaceId: 's1',
         componentId: 'book_btn',
@@ -1433,8 +1433,13 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       fixture.detectChanges();
 
       expect(await harness.hasPendingCommentsBar()).toBe(true);
-      expect(await harness.getPendingCommentsSummary()).toBe('1 comment to send');
-      expect(await harness.isPendingCommentsExpanded()).toBe(true);
+      expect(await harness.getPendingCommentsSummary()).toBe('1 comment');
+      expect(await harness.isPendingCommentsOpen()).toBe(false);
+
+      await harness.openPendingComments();
+      fixture.detectChanges();
+
+      expect(await harness.isPendingCommentsOpen()).toBe(true);
       expect(await harness.getPendingCommentItems()).toEqual([
         {label: 'Button #book_btn', preview: 'Make this button primary'},
       ]);
@@ -1455,7 +1460,9 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       });
       fixture.detectChanges();
 
-      expect(await harness.getPendingCommentsSummary()).toBe('2 comments to send');
+      expect(await harness.getPendingCommentsSummary()).toBe('2 comments');
+      await harness.openPendingComments();
+      fixture.detectChanges();
       expect(await harness.getPendingCommentItems()).toEqual([
         {label: 'Button #book_btn', preview: 'Make this button primary'},
         {label: 'Text #title', preview: 'Increase heading size'},
@@ -1480,6 +1487,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         text: 'Use secondary style',
       });
       fixture.detectChanges();
+      await harness.openPendingComments();
+      fixture.detectChanges();
 
       expect(await harness.getPendingCommentItems()).toEqual([
         {label: 's1 · Button #book_btn', preview: 'Make this button primary'},
@@ -1493,7 +1502,7 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       );
     });
 
-    it('collapses and re-expands the pending comments list when toggling the header', async () => {
+    it('opens and closes the pending comments popover when toggling the pill', async () => {
       componentComments.setComment({
         surfaceId: 's1',
         componentId: 'book_btn',
@@ -1502,16 +1511,16 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       });
       fixture.detectChanges();
 
-      await harness.togglePendingCommentsExpanded();
+      await harness.togglePendingComments();
       fixture.detectChanges();
-      expect(await harness.isPendingCommentsExpanded()).toBe(false);
+      expect(await harness.isPendingCommentsOpen()).toBe(true);
 
-      await harness.togglePendingCommentsExpanded();
+      await harness.togglePendingComments();
       fixture.detectChanges();
-      expect(await harness.isPendingCommentsExpanded()).toBe(true);
+      expect(await harness.isPendingCommentsOpen()).toBe(false);
     });
 
-    it('keeps the pending comments tray collapsed when another comment is added', async () => {
+    it('starts closed again when a new comment is added after the pending bar empties', async () => {
       componentComments.setComment({
         surfaceId: 's1',
         componentId: 'book_btn',
@@ -1519,32 +1528,10 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         text: 'Make this button primary',
       });
       fixture.detectChanges();
-      await harness.togglePendingCommentsExpanded();
+      await harness.openPendingComments();
       fixture.detectChanges();
 
-      componentComments.setComment({
-        surfaceId: 's1',
-        componentId: 'title',
-        componentType: 'Text',
-        text: 'Increase heading size',
-      });
-      fixture.detectChanges();
-
-      expect(await harness.isPendingCommentsExpanded()).toBe(false);
-    });
-
-    it('reopens the pending comments tray when a new comment is added after the tray empties', async () => {
-      componentComments.setComment({
-        surfaceId: 's1',
-        componentId: 'book_btn',
-        componentType: 'Button',
-        text: 'Make this button primary',
-      });
-      fixture.detectChanges();
-      await harness.togglePendingCommentsExpanded();
-      fixture.detectChanges();
-
-      await harness.clickClearPendingComments();
+      componentComments.clearComments();
       fixture.detectChanges();
       componentComments.setComment({
         surfaceId: 's1',
@@ -1554,7 +1541,7 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       });
       fixture.detectChanges();
 
-      expect(await harness.isPendingCommentsExpanded()).toBe(true);
+      expect(await harness.isPendingCommentsOpen()).toBe(false);
     });
 
     it('removes an individual pending comment when its remove button is clicked', async () => {
@@ -1571,11 +1558,13 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         text: 'Increase heading size',
       });
       fixture.detectChanges();
+      await harness.openPendingComments();
+      fixture.detectChanges();
 
       await harness.clickRemovePendingCommentAt(0);
       fixture.detectChanges();
 
-      expect(await harness.getPendingCommentsSummary()).toBe('1 comment to send');
+      expect(await harness.getPendingCommentsSummary()).toBe('1 comment');
       expect(await harness.getPendingCommentItems()).toEqual([
         {label: 'Text #title', preview: 'Increase heading size'},
       ]);
@@ -1588,6 +1577,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         componentType: 'Button',
         text: 'Make this button primary',
       });
+      fixture.detectChanges();
+      await harness.openPendingComments();
       fixture.detectChanges();
 
       await harness.clickClearPendingComments();
@@ -1619,6 +1610,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         text: 'Third comment',
       });
       fixture.detectChanges();
+      await harness.openPendingComments();
+      fixture.detectChanges();
 
       await harness.clickRemovePendingCommentAt(1);
       fixture.detectChanges();
@@ -1640,6 +1633,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         text: 'Second comment',
       });
       fixture.detectChanges();
+      await harness.openPendingComments();
+      fixture.detectChanges();
 
       await harness.clickRemovePendingCommentAt(1);
       fixture.detectChanges();
@@ -1654,6 +1649,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         componentType: 'Button',
         text: 'Only comment',
       });
+      fixture.detectChanges();
+      await harness.openPendingComments();
       fixture.detectChanges();
 
       await harness.clickRemovePendingCommentAt(0);
@@ -1784,6 +1781,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       const submitPromise = harness.clickSubmit();
       await screenshotStarted;
       fixture.detectChanges();
+      await harness.openPendingComments();
+      fixture.detectChanges();
       const clearDisabled = await harness.isClearPendingCommentsDisabled();
       const removeDisabled = await harness.isRemovePendingCommentDisabledAt(0);
       resolveScreenshot('data:image/png;base64,captured');
@@ -1809,6 +1808,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
         text: 'Make primary',
       });
       chatStateMock.setProgrammaticStreamActive(true);
+      fixture.detectChanges();
+      await harness.openPendingComments();
       fixture.detectChanges();
 
       expect(await harness.isClearPendingCommentsDisabled()).toBe(true);
@@ -1941,6 +1942,8 @@ describe('ChatPanel Gemini Dialogue Panel Integration', () => {
       fixture.detectChanges();
 
       try {
+        await harness.openPendingComments();
+        fixture.detectChanges();
         await harness.clickPendingCommentAt(0);
         fixture.detectChanges();
       } finally {

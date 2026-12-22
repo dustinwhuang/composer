@@ -568,19 +568,13 @@ export abstract class ChatPanelBase {
     if (this.isLocked() || this.isReadingFiles()) {
       return;
     }
-    const removedIndex = this.pendingComments().findIndex(
-      item => item.surfaceId === comment.surfaceId && item.componentId === comment.componentId,
-    );
-    if (removedIndex === -1) {
+    if (!this.componentComments.getComment(comment.surfaceId, comment.componentId)) {
       return;
     }
     this.componentComments.removeComment(comment.surfaceId, comment.componentId);
-    afterNextRender(
-      () => {
-        this.restoreFocusAfterCommentRemoval(removedIndex);
-      },
-      {injector: this.injector},
-    );
+    if (this.pendingCommentCount() === 0) {
+      this.focusPromptWhenCommentsEmpty();
+    }
   }
 
   protected clearPendingComments(): void {
@@ -592,6 +586,10 @@ export abstract class ChatPanelBase {
     if (!hadComments) {
       return;
     }
+    this.focusPromptWhenCommentsEmpty();
+  }
+
+  private focusPromptWhenCommentsEmpty(): void {
     afterNextRender(
       () => {
         if (this.pendingCommentCount() === 0) {
@@ -600,20 +598,6 @@ export abstract class ChatPanelBase {
       },
       {injector: this.injector},
     );
-  }
-
-  private restoreFocusAfterCommentRemoval(removedIndex: number): void {
-    if (this.pendingCommentCount() === 0) {
-      this.focusPromptTextarea();
-      return;
-    }
-    const removeButtons = this.elementRef.nativeElement.querySelectorAll<HTMLButtonElement>(
-      'a2ui-composer-pending-comments-bar .remove-comment-button',
-    );
-    const targetButton = removeButtons[Math.min(removedIndex, removeButtons.length - 1)];
-    if (targetButton && !targetButton.disabled) {
-      targetButton.focus();
-    }
   }
 
   private focusPromptTextarea(): void {

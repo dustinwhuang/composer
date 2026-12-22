@@ -15,51 +15,87 @@
 -->
 
 <div class="pending-comments-bar" role="region" aria-label="Pending component comments">
-  <div class="pending-comments-header">
-    <button
-      type="button"
-      class="pending-comments-toggle"
-      [attr.aria-expanded]="expanded()"
-      [attr.aria-controls]="expanded() ? listId : null"
-      (click)="toggleExpanded()"
-    >
-      <mat-icon class="pending-comments-icon" aria-hidden="true">comment</mat-icon>
-      <span class="pending-comments-summary">
-        {{ comments().length }}
-        {{ comments().length === 1 ? 'comment' : 'comments' }} to send
+  <button
+    #pillButton
+    #pillOrigin="cdkOverlayOrigin"
+    cdkOverlayOrigin
+    type="button"
+    class="pending-comments-pill"
+    [class.open]="isOpen()"
+    [attr.aria-expanded]="isOpen()"
+    [attr.aria-controls]="isOpen() ? popoverId : null"
+    aria-haspopup="dialog"
+    (pointerdown)="onPillPointerDown($event)"
+    (click)="togglePopover()"
+    (mouseenter)="onPillMouseEnter()"
+    (mouseleave)="onPillMouseLeave()"
+  >
+    <mat-icon class="pending-comments-icon" aria-hidden="true">comment</mat-icon>
+    <span class="pending-comments-summary">
+      {{ comments().length }}
+      {{ comments().length === 1 ? 'comment' : 'comments' }}
+    </span>
+  </button>
+</div>
+
+<ng-template
+  cdkConnectedOverlay
+  [cdkConnectedOverlayOrigin]="pillOrigin"
+  [cdkConnectedOverlayOpen]="isOpen()"
+  [cdkConnectedOverlayPositions]="popoverPositions"
+  [cdkConnectedOverlayPush]="true"
+  [cdkConnectedOverlayViewportMargin]="8"
+  [cdkConnectedOverlayUsePopover]="'inline'"
+  [cdkConnectedOverlayDisableClose]="true"
+  (detach)="onOverlayDetach()"
+  (overlayOutsideClick)="onOutsideClick($event)"
+  (overlayKeydown)="onOverlayKeydown($event)"
+>
+  <div
+    [id]="popoverId"
+    class="pending-comments-popover"
+    role="dialog"
+    aria-label="Pending component comments"
+    tabindex="-1"
+    (mouseenter)="onPopoverMouseEnter()"
+    (mouseleave)="onPopoverMouseLeave()"
+    (focusin)="onPopoverFocusIn()"
+    (focusout)="onPopoverFocusOut($event)"
+  >
+    <div class="pending-comments-popover-header">
+      <span class="pending-comments-popover-title">
+        <mat-icon class="pending-comments-icon" aria-hidden="true">comment</mat-icon>
+        <span>
+          {{ comments().length }}
+          {{ comments().length === 1 ? 'comment' : 'comments' }}
+        </span>
       </span>
-      <mat-icon class="pending-comments-chevron" aria-hidden="true">{{
-        expanded() ? 'expand_less' : 'expand_more'
-      }}</mat-icon>
-    </button>
-    <button
-      type="button"
-      class="clear-comments-button"
-      [disabled]="disabled()"
-      (click)="clearComments.emit()"
-      aria-label="Clear all pending comments"
-    >
-      Clear
-    </button>
-  </div>
-  @if (expanded()) {
-    <div [id]="listId" class="pending-comments-list">
-      @for (comment of comments(); track commentTrackKey(comment)) {
+      <button
+        type="button"
+        class="clear-comments-button"
+        [disabled]="disabled()"
+        (click)="onClearComments()"
+        aria-label="Clear all pending comments"
+      >
+        Clear
+      </button>
+    </div>
+    <div class="pending-comments-list">
+      @for (comment of comments(); track commentTrackKey(comment); let index = $index) {
         <div class="pending-comment-item">
           <button
             type="button"
             class="pending-comment-target"
             aria-description="Selects this component in the Component Tree"
             [title]="comment.surfaceId + ' · #' + comment.componentId + ': ' + comment.text"
-            (click)="selectComment.emit(comment)"
+            (click)="onSelectComment(comment)"
           >
             <span class="pending-comment-label">
               @if (hasMultipleSurfaces()) {
                 <span class="pending-comment-surface">{{ comment.surfaceId }} ·</span>{{ ' ' }}
               }
               @if (comment.componentType) {
-                <span class="pending-comment-type">{{ comment.componentType }}</span
-                >{{ ' ' }}
+                <span class="pending-comment-type">{{ comment.componentType }}</span>{{ ' ' }}
               }
               <code class="pending-comment-id">#{{ comment.componentId }}</code>
             </span>
@@ -70,7 +106,7 @@
             type="button"
             class="remove-comment-button"
             [disabled]="disabled()"
-            (click)="removeComment.emit(comment)"
+            (click)="onRemoveComment(comment, index)"
             [attr.aria-label]="
               hasMultipleSurfaces()
                 ? 'Remove comment on ' + comment.surfaceId + ' #' + comment.componentId
@@ -82,5 +118,5 @@
         </div>
       }
     </div>
-  }
-</div>
+  </div>
+</ng-template>

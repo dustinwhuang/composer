@@ -354,13 +354,17 @@ export class ChatPanelHarness extends ComponentHarness {
     return bar ? bar.getSummary() : null;
   }
 
-  async togglePendingCommentsExpanded(): Promise<void> {
-    await (await this.requirePendingCommentsBar()).toggleExpanded();
+  async togglePendingComments(): Promise<void> {
+    await (await this.requirePendingCommentsBar()).togglePopover();
   }
 
-  async isPendingCommentsExpanded(): Promise<boolean> {
+  async openPendingComments(): Promise<void> {
+    await (await this.requirePendingCommentsBar()).openPopover();
+  }
+
+  async isPendingCommentsOpen(): Promise<boolean> {
     const bar = await this.getPendingCommentsBar();
-    return bar ? bar.isExpanded() : false;
+    return bar ? bar.isOpen() : false;
   }
 
   async getPendingCommentItems(): Promise<Array<{label: string; preview: string}>> {
