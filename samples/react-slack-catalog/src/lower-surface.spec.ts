@@ -296,7 +296,20 @@ describe('createSlackPreviewSession', () => {
       expect(session.getSnapshot().status).toBe(PreviewStatus.READY);
     });
 
-    it('does not stringify an object-valued data binding into a table cell', () => {
+    it('rejects an unresolved data binding in a table cell', () => {
+      session.processMessages([
+        createSurface(),
+        updateComponents('test-surface', [
+          {id: 'root', component: 'Table', columns: [{header: 'Team'}], rows: [[{path: '/team'}]]},
+        ]),
+      ]);
+
+      expect(session.getSnapshot().status).toBe(PreviewStatus.ERROR);
+      expect(session.getSnapshot().blocks).toEqual([]);
+      expect(diagnosticCodes(session)).toContain(DiagnosticCode.A2UI_INVALID_TABLE_CELL);
+    });
+
+    it('JSON-stringifies an object-valued data binding into a table cell', () => {
       session.processMessages([
         createSurface(),
         updateData('test-surface', {team: {name: 'Argentina'}}),
@@ -304,8 +317,9 @@ describe('createSlackPreviewSession', () => {
           {id: 'root', component: 'Table', columns: [{header: 'Team'}], rows: [[{path: '/team'}]]},
         ]),
       ]);
-      expect(session.getSnapshot().status).toBe(PreviewStatus.ERROR);
-      expect(session.getSnapshot().blocks).toEqual([]);
+
+      expect(session.getSnapshot().status).toBe(PreviewStatus.READY);
+      expect(tableCellText(session)).toBe('{"name":"Argentina"}');
     });
 
     it('reserves room for the header in the 100-row Slack limit', () => {

@@ -477,7 +477,7 @@ test.describe('v0.9 Compatibility Regression Suite', () => {
     expect(preservedDraft).toContain('"version": "v0.9"');
 
     const angularIframe = previewFrame(page);
-    await expect(angularIframe.locator('a2ui-v09-text').first()).toContainText(
+    await expect(angularIframe.locator('a2ui-basic-text').first()).toContainText(
       'User Customised Car Booking',
     );
 

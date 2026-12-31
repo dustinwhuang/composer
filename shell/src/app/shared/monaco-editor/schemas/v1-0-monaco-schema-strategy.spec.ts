@@ -402,17 +402,68 @@ describe('V10MonacoSchemaStrategy', () => {
     expect(unionAnyOf[0]['description']).toBe('Primary version');
   });
 
-  it('provides canonical V1_0_COMMON_TYPES_SCHEMA schema definition', () => {
+  it.each([
+    'https://a2ui.org/specification/v1_0/common_types.json',
+    'file:///common_types.json',
+    'common_types.json',
+    '../../common_types.json',
+  ])(
+    'provides canonical V1_0_COMMON_TYPES_SCHEMA with strict catalog FunctionCall override in %s',
+    uri => {
+      const strategy = new V10MonacoSchemaStrategy();
+      const schemas = strategy.buildSchemas({
+        catalog: basicCatalog,
+        catalogs: [basicCatalog],
+      });
+
+      const expected = structuredClone(V1_0_COMMON_TYPES_SCHEMA);
+      (expected['$defs'] as Record<string, unknown>)['FunctionCall'] = {
+        type: 'object',
+        description:
+          'Invokes a named function, combining common function properties with the catalog function definition.',
+        allOf: [
+          {$ref: '#/$defs/FunctionCommon'},
+          {
+            oneOf: [
+              {$ref: 'https://a2ui.org/specification/v1_0/catalog.json#/$defs/anyFunction'},
+              {$ref: '#/$defs/IndexSystemFunction'},
+            ],
+          },
+        ],
+        unevaluatedProperties: false,
+      };
+
+      const commonTypesEntry = schemas.find(s => s.uri === uri);
+      expect(commonTypesEntry?.schema).toEqual(expected);
+    },
+  );
+
+  it('uses {not: {}} in common_types.json FunctionCall when no catalogs are registered', () => {
     const strategy = new V10MonacoSchemaStrategy();
     const schemas = strategy.buildSchemas({
-      catalog: basicCatalog,
-      catalogs: [basicCatalog],
+      catalog: null,
+      catalogs: [],
     });
 
     const commonTypesEntry = schemas.find(
       s => s.uri === 'https://a2ui.org/specification/v1_0/common_types.json',
     );
-    expect(commonTypesEntry?.schema).toEqual(V1_0_COMMON_TYPES_SCHEMA);
+    const defs = (commonTypesEntry?.schema as Record<string, unknown>)['$defs'] as Record<
+      string,
+      unknown
+    >;
+    expect(defs['FunctionCall']).toEqual({
+      type: 'object',
+      description:
+        'Invokes a named function, combining common function properties with the catalog function definition.',
+      allOf: [
+        {$ref: '#/$defs/FunctionCommon'},
+        {
+          oneOf: [{not: {}}, {$ref: '#/$defs/IndexSystemFunction'}],
+        },
+      ],
+      unevaluatedProperties: false,
+    });
   });
 
   it('strips prototype pollution keys (__proto__, constructor, prototype) during normalization and buildSchemas', () => {
@@ -528,6 +579,83 @@ describe('V10MonacoSchemaStrategy', () => {
       expect(fns['primaryFunc']).toBeDefined();
       expect(fns['secondaryFunc']).toBeDefined();
     }
+  });
+
+  it.each([
+    'a2ui-catalog-schema',
+    'a2ui-gallery-example-schema',
+    'file:///catalog.json',
+    'catalog.json',
+    'https://a2ui.org/specification/v1_0/catalog.json',
+  ])(
+    'overrides catalog-bundled generic FunctionCall in %s so Monaco validates against merged anyFunction',
+    uri => {
+      const catalogWithGenericFunctionCall: Catalog = {
+        ...basicCatalog,
+        $defs: {
+          ...basicCatalog.$defs,
+          FunctionCall: {
+            type: 'object',
+            properties: {
+              '@call': {type: 'string', pattern: '^[^@]'},
+              args: {type: 'object', additionalProperties: true},
+            },
+            required: ['@call'],
+            additionalProperties: false,
+          },
+        },
+      };
+      const strategy = new V10MonacoSchemaStrategy();
+
+      const schemas = strategy.buildSchemas({
+        catalog: catalogWithGenericFunctionCall,
+        catalogs: [catalogWithGenericFunctionCall, mcpCatalog],
+      });
+
+      const entry = schemas.find(s => s.uri === uri);
+      expect(entry, `Schema ${uri} should exist`).toBeDefined();
+      const defs = (entry?.schema as Record<string, unknown>)['$defs'] as Record<
+        string,
+        Record<string, unknown>
+      >;
+      expect(defs['FunctionCall']).toEqual({
+        type: 'object',
+        description:
+          'Invokes a named function, combining common function properties with the catalog function definition.',
+        allOf: [
+          {$ref: 'https://a2ui.org/specification/v1_0/common_types.json#/$defs/FunctionCommon'},
+          {
+            oneOf: [
+              {$ref: '#/$defs/anyFunction'},
+              {
+                $ref: 'https://a2ui.org/specification/v1_0/common_types.json#/$defs/IndexSystemFunction',
+              },
+            ],
+          },
+        ],
+        unevaluatedProperties: false,
+      });
+    },
+  );
+
+  it('validates callRendererFunction.callFunction against the merged #/$defs/FunctionCall override', () => {
+    const strategy = new V10MonacoSchemaStrategy();
+    const schemas = strategy.buildSchemas({
+      catalog: basicCatalog,
+      catalogs: [basicCatalog, mcpCatalog],
+    });
+
+    const layoutEntry = schemas.find(s => s.uri === 'a2ui-catalog-schema');
+    const layout = layoutEntry?.schema as {
+      items: {oneOf: Array<{properties: Record<string, unknown>}>};
+    };
+    const callRendererEnv = layout.items.oneOf.find(e => 'callRendererFunction' in e.properties);
+    const callRendererProps = (
+      callRendererEnv?.properties['callRendererFunction'] as {properties: Record<string, unknown>}
+    ).properties;
+    expect(callRendererProps['callFunction']).toEqual({
+      allOf: [{$ref: '#/$defs/FunctionCall'}, {required: ['catalogId']}],
+    });
   });
 
   it('bounds deeply nested (> 64) and cyclic catalog schemas in normalizeRefs and buildSchemas without throwing RangeError', () => {

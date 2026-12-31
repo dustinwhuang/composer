@@ -16,12 +16,14 @@
 
 import {type Page} from '@playwright/test';
 import {expect, test} from './fixtures';
+import {CAR_BOOKING} from '../src/app/chat/chat-service/initial-draft';
 import {previewFrame} from '../src/app/preview/testing/preview-frame-locators';
 import {RENDERER_URLS} from '../src/app/preview/testing/renderer-urls';
 import {
   LOCAL_RENDERERS_PAYLOAD,
   getMonacoContent,
   resetStorageOnce,
+  setMonacoContent,
   waitForPreviewTab,
 } from './helpers';
 import {
@@ -31,6 +33,14 @@ import {
   setGeminiScenarios,
   splitTextIntoGeminiChunks,
 } from './helpers/gemini-fixture';
+
+const HIGHLIGHT_RENDERERS = [
+  {name: 'Angular', url: RENDERER_URLS.angular},
+  {name: 'Lit', url: RENDERER_URLS.lit},
+  {name: 'React Basic', url: RENDERER_URLS.react},
+] as const;
+
+const MAX_OVERLAY_ALIGNMENT_DELTA_PX = 4;
 
 async function dockComponentTreeRight(page: Page): Promise<void> {
   const tab = page.getByRole('tab', {name: 'Component Tree'});
@@ -45,6 +55,57 @@ async function dockComponentTreeRight(page: Page): Promise<void> {
     targetPosition: {x: Math.round(box.width * 0.9), y: Math.round(box.height * 0.5)},
   });
   await waitForPreviewTab(page);
+}
+
+async function assertBookButtonHighlightCycle(
+  page: Page,
+  expectedButtonLabel: string,
+): Promise<void> {
+  const preview = previewFrame(page);
+  const bookButtonHost = preview.locator('[data-a2ui-id="book_button"]');
+  const searchButton = bookButtonHost.getByRole('button', {name: expectedButtonLabel});
+  await expect(searchButton).toBeVisible();
+  await expect(bookButtonHost).toHaveCount(1);
+
+  const bookButtonRow = page.getByRole('row', {name: /#book_button\b/});
+  const overlays = preview.locator('[data-a2ui-inspector-overlay] > div');
+
+  await bookButtonRow.hover();
+  await expect(overlays).toHaveCount(1);
+  await expect(overlays.first()).toBeVisible();
+  await expect(overlays.first()).toContainText('Button #book_button');
+
+  await expect
+    .poll(async () => {
+      const [hostBox, overlayBox] = await Promise.all([
+        bookButtonHost.boundingBox(),
+        overlays.first().boundingBox(),
+      ]);
+      if (!hostBox || !overlayBox) return Number.POSITIVE_INFINITY;
+      return Math.max(
+        Math.abs(overlayBox.x - hostBox.x),
+        Math.abs(overlayBox.y - hostBox.y),
+        Math.abs(overlayBox.width - hostBox.width),
+        Math.abs(overlayBox.height - hostBox.height),
+      );
+    })
+    .toBeLessThanOrEqual(MAX_OVERLAY_ALIGNMENT_DELTA_PX);
+
+  await page.getByRole('tab', {name: 'Component Tree'}).hover();
+  await expect(overlays).toHaveCount(0);
+
+  await bookButtonRow.focus();
+  await expect(overlays).toHaveCount(1);
+  await expect(overlays.first()).toBeVisible();
+  await expect(overlays.first()).toContainText('Button #book_button');
+
+  await bookButtonRow.blur();
+  await expect(overlays).toHaveCount(0);
+
+  await bookButtonRow.focus();
+  await expect(overlays).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(overlays).toHaveCount(0);
 }
 
 test.beforeEach(async ({page}) => {
@@ -152,76 +213,34 @@ test.describe('Component Tree Panel', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('highlights the preview component on hover and focus and clears on unhover, blur, or Escape', async ({
-    page,
-  }) => {
-    const pageErrors: string[] = [];
-    page.on('pageerror', error => pageErrors.push(error.message));
-    await page.goto(`/?renderer=${RENDERER_URLS.angular}`);
+  for (const renderer of HIGHLIGHT_RENDERERS) {
+    test(`highlights v1.0 and v0.9 preview components on hover and focus and clears on unhover, blur, or Escape (${renderer.name})`, async ({
+      page,
+    }) => {
+      const pageErrors: string[] = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
+      await page.goto(`/?${new URLSearchParams({renderer: renderer.url})}`);
 
-    const preview = previewFrame(page);
-    const searchButton = preview.getByRole('button', {name: 'Search Cars'});
-    await expect(searchButton).toBeVisible();
+      const preview = previewFrame(page);
+      await expect(preview.getByRole('button', {name: 'Search Cars'})).toBeVisible();
 
-    // Dock Component Tree beside Rendered A2UI Preview so both panels stay visible together.
-    await dockComponentTreeRight(page);
-    await expect(searchButton).toBeVisible();
+      // Dock Component Tree beside Rendered A2UI Preview so both panels stay visible together.
+      await dockComponentTreeRight(page);
 
-    // TODO(https://github.com/a2ui-project/a2ui/pull/4445, https://github.com/a2ui-project/a2ui/pull/4449):
-    // Remove this fallback and expand highlight E2E coverage to Lit, React Basic, and v0.9
-    // once updated renderer packages stamp data-a2ui-id on rendered components.
-    await searchButton.evaluate(button => {
-      let node: Node | null = button;
-      while (node) {
-        if (node instanceof Element && node.getAttribute('data-a2ui-id') === 'book_button') {
-          return;
-        }
-        node = node instanceof ShadowRoot ? node.host : node.parentNode;
-      }
-      button.setAttribute('data-a2ui-id', 'book_button');
+      await test.step(`${renderer.name} v1.0`, async () => {
+        await assertBookButtonHighlightCycle(page, 'Search Cars');
+      });
+
+      await test.step(`${renderer.name} v0.9`, async () => {
+        const v09CarBooking = CAR_BOOKING.replace('Search Cars', 'Search v0.9 Cars');
+        expect(v09CarBooking).not.toBe(CAR_BOOKING);
+        await setMonacoContent(page, v09CarBooking);
+        await assertBookButtonHighlightCycle(page, 'Search v0.9 Cars');
+      });
+
+      expect(pageErrors).toEqual([]);
     });
-
-    const bookButtonRow = page.getByRole('row', {name: /#book_button\b/});
-    const overlays = preview.locator('[data-a2ui-inspector-overlay] > div');
-
-    await bookButtonRow.hover();
-    await expect(overlays).toHaveCount(1);
-    await expect(overlays.first()).toBeVisible();
-    await expect(overlays.first()).toContainText('Button #book_button');
-
-    await expect
-      .poll(async () => {
-        const [buttonBox, overlayBox] = await Promise.all([
-          searchButton.boundingBox(),
-          overlays.first().boundingBox(),
-        ]);
-        if (!buttonBox || !overlayBox) return Number.POSITIVE_INFINITY;
-        return Math.max(
-          Math.abs(overlayBox.x - buttonBox.x),
-          Math.abs(overlayBox.y - buttonBox.y),
-          Math.abs(overlayBox.width - buttonBox.width),
-          Math.abs(overlayBox.height - buttonBox.height),
-        );
-      })
-      .toBeLessThanOrEqual(4);
-
-    await page.getByRole('tab', {name: 'Component Tree'}).hover();
-    await expect(overlays).toHaveCount(0);
-
-    await bookButtonRow.focus();
-    await expect(overlays).toHaveCount(1);
-    await expect(overlays.first()).toBeVisible();
-    await expect(overlays.first()).toContainText('Button #book_button');
-
-    await bookButtonRow.blur();
-    await expect(overlays).toHaveCount(0);
-
-    await bookButtonRow.focus();
-    await expect(overlays).toHaveCount(1);
-    await page.keyboard.press('Escape');
-    await expect(overlays).toHaveCount(0);
-    expect(pageErrors).toEqual([]);
-  });
+  }
 
   test('adds, edits, and removes a component comment via the dialog and reflects it in Gemini Chat', async ({
     page,

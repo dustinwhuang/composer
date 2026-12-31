@@ -25,11 +25,36 @@ import {V1_0_COMMON_TYPES_SCHEMA} from '../../../gallery/schema/v1-0/common-type
 import {MonacoSchemaStrategy, MonacoSchemaStrategyOptions} from './monaco-schema-strategy';
 
 const V1_0_COMMON_TYPES_URI = 'https://a2ui.org/specification/v1_0/common_types.json';
+const V1_0_CATALOG_URI = 'https://a2ui.org/specification/v1_0/catalog.json';
 const MAX_SCHEMA_NORMALIZATION_DEPTH = 64;
 const MAX_SCHEMA_NODE_VISITS = 10_000;
 
 interface VisitBudget {
   remaining: number;
+}
+
+/**
+ * Builds a strict `FunctionCall` schema for Monaco diagnostics so function names
+ * and arguments are validated against the active catalogs' merged `anyFunction`
+ * instead of the generic open-ended schema bundled in `@a2ui/web_core >= 0.19.0`.
+ */
+function buildStrictFunctionCallSchema(
+  functionCommonRef: string,
+  anyFunctionSchema: Record<string, unknown>,
+  indexSystemFunctionRef: string,
+): Record<string, unknown> {
+  return {
+    type: 'object',
+    description:
+      'Invokes a named function, combining common function properties with the catalog function definition.',
+    allOf: [
+      {$ref: functionCommonRef},
+      {
+        oneOf: [anyFunctionSchema, {$ref: indexSystemFunctionRef}],
+      },
+    ],
+    unevaluatedProperties: false,
+  };
 }
 
 /**
@@ -183,6 +208,14 @@ export class V10MonacoSchemaStrategy implements MonacoSchemaStrategy {
       mergedDefs['anyFunction'] = {not: {}};
     }
 
+    // Override any catalog-bundled generic FunctionCall (e.g. from @a2ui/web_core >= 0.19.0)
+    // so Monaco validates function calls and argument schemas against the active catalogs.
+    mergedDefs['FunctionCall'] = buildStrictFunctionCallSchema(
+      `${V1_0_COMMON_TYPES_URI}#/$defs/FunctionCommon`,
+      {$ref: '#/$defs/anyFunction'},
+      `${V1_0_COMMON_TYPES_URI}#/$defs/IndexSystemFunction`,
+    );
+
     if (Object.keys(mergedComponentMap).length > 0) {
       mergedDefs['anyComponent'] = {
         oneOf: Object.keys(mergedComponentMap).map(name => ({$ref: '#/components/' + name})),
@@ -322,7 +355,7 @@ export class V10MonacoSchemaStrategy implements MonacoSchemaStrategy {
             callFunction: {
               allOf: [
                 {
-                  $ref: `${V1_0_COMMON_TYPES_URI}#/$defs/FunctionCall`,
+                  $ref: '#/$defs/FunctionCall',
                 },
                 {
                   required: ['catalogId'],
@@ -387,6 +420,32 @@ export class V10MonacoSchemaStrategy implements MonacoSchemaStrategy {
       additionalProperties: false,
     };
 
+    const basePrimaryCatalog =
+      normalizedCatalogs[0] ?? (options.catalog ? this.normalizeRefs(options.catalog) : null);
+
+    const primaryCatalog = basePrimaryCatalog
+      ? {
+          ...(basePrimaryCatalog as Record<string, unknown>),
+          ...(Object.keys(mergedDefs).length > 0 ? {$defs: mergedDefs} : {}),
+          ...(Object.keys(mergedComponentMap).length > 0 ? {components: mergedComponentMap} : {}),
+          ...(Object.keys(mergedFunctions).length > 0 ? {functions: mergedFunctions} : {}),
+        }
+      : null;
+
+    // Override FunctionCall on Monaco's copy of common_types.json as well so refs resolved
+    // inside common_types.json (e.g. custom catalogs referencing common_types.json#/$defs/*,
+    // @accessibility DynamicString fields, and @index args.offset) validate against the active
+    // catalogs without mutating the canonical V1_0_COMMON_TYPES_SCHEMA constant.
+    const commonTypesForMonaco = structuredClone(V1_0_COMMON_TYPES_SCHEMA);
+    const commonTypesDefs = commonTypesForMonaco['$defs'] as Record<string, unknown> | undefined;
+    if (commonTypesDefs) {
+      commonTypesDefs['FunctionCall'] = buildStrictFunctionCallSchema(
+        '#/$defs/FunctionCommon',
+        primaryCatalog ? {$ref: `${V1_0_CATALOG_URI}#/$defs/anyFunction`} : {not: {}},
+        '#/$defs/IndexSystemFunction',
+      );
+    }
+
     const schemas: NonNullable<monaco.json.DiagnosticsOptions['schemas']> = [
       {
         uri: 'a2ui-catalog-schema',
@@ -400,33 +459,21 @@ export class V10MonacoSchemaStrategy implements MonacoSchemaStrategy {
       },
       {
         uri: V1_0_COMMON_TYPES_URI,
-        schema: structuredClone(V1_0_COMMON_TYPES_SCHEMA),
+        schema: structuredClone(commonTypesForMonaco),
       },
       {
         uri: 'file:///common_types.json',
-        schema: structuredClone(V1_0_COMMON_TYPES_SCHEMA),
+        schema: structuredClone(commonTypesForMonaco),
       },
       {
         uri: 'common_types.json',
-        schema: structuredClone(V1_0_COMMON_TYPES_SCHEMA),
+        schema: structuredClone(commonTypesForMonaco),
       },
       {
         uri: '../../common_types.json',
-        schema: structuredClone(V1_0_COMMON_TYPES_SCHEMA),
+        schema: structuredClone(commonTypesForMonaco),
       },
     ];
-
-    const basePrimaryCatalog =
-      normalizedCatalogs[0] ?? (options.catalog ? this.normalizeRefs(options.catalog) : null);
-
-    const primaryCatalog = basePrimaryCatalog
-      ? {
-          ...(basePrimaryCatalog as Record<string, unknown>),
-          ...(Object.keys(mergedDefs).length > 0 ? {$defs: mergedDefs} : {}),
-          ...(Object.keys(mergedComponentMap).length > 0 ? {components: mergedComponentMap} : {}),
-          ...(Object.keys(mergedFunctions).length > 0 ? {functions: mergedFunctions} : {}),
-        }
-      : null;
 
     if (primaryCatalog) {
       schemas.push(
@@ -439,7 +486,7 @@ export class V10MonacoSchemaStrategy implements MonacoSchemaStrategy {
           schema: structuredClone(primaryCatalog),
         },
         {
-          uri: 'https://a2ui.org/specification/v1_0/catalog.json',
+          uri: V1_0_CATALOG_URI,
           schema: structuredClone(primaryCatalog),
         },
       );

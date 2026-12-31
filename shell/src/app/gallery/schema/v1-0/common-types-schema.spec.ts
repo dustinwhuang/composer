@@ -53,6 +53,23 @@ describe('V1.0 COMMON_TYPES_SCHEMA', () => {
     expect(funcCallProps['returnType']).toBeUndefined();
   });
 
+  it('defines @-prefixed v1.0 component mixins and UAX #31 ComponentId pattern', () => {
+    const defs = COMMON_TYPES_SCHEMA['$defs'] as Record<string, Record<string, unknown>>;
+    expect(defs['ComponentId']['pattern']).toBe('^[\\p{XID_Start}_][\\p{XID_Continue}]*$');
+
+    const componentCommonProps = defs['ComponentCommon']['properties'] as Record<string, unknown>;
+    expect(componentCommonProps['@catalogId']).toBeDefined();
+    expect(componentCommonProps['@accessibility']).toBeDefined();
+    expect(componentCommonProps['@metadata']).toBeDefined();
+    expect(componentCommonProps['catalogId']).toBeUndefined();
+    expect(componentCommonProps['accessibility']).toBeUndefined();
+    expect(componentCommonProps['metadata']).toBeUndefined();
+
+    const checkableProps = defs['Checkable']['properties'] as Record<string, unknown>;
+    expect(checkableProps['@checks']).toBeDefined();
+    expect(checkableProps['checks']).toBeUndefined();
+  });
+
   it('contains all required definitions for basic catalog and McpFunctionsCatalog', () => {
     const defs = COMMON_TYPES_SCHEMA['$defs'] as Record<string, Record<string, unknown>>;
     const requiredDefs = [

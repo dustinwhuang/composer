@@ -15,8 +15,8 @@
  */
 
 /**
- * This is a copy synchronized from https://github.com/a2ui-project/a2ui/blob/4fdc4c632cf761af64fa474530df8211483fa282/specification/v1_0/json/common_types.json
- * (matching @a2ui/web_core@0.15.0).
+ * This is a copy synchronized from https://github.com/a2ui-project/a2ui/blob/8a9b6594f24a6b98f9d99b4f83433f60e51fbd46/specification/v1_0/json/common_types.json
+ * (matching @a2ui/web_core@0.19.1).
  */
 // prettier-ignore
 export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
@@ -28,6 +28,7 @@ export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
     'ComponentId': {
       'type': 'string',
       'description': 'The unique identifier for a component, used for both definitions and references within the same surface.',
+      'pattern': '^[\\p{XID_Start}_][\\p{XID_Continue}]*$',
     },
     'CallId': {
       'type': 'string',
@@ -76,14 +77,14 @@ export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
         'id': {
           '$ref': '#/$defs/ComponentId',
         },
-        'catalogId': {
+        '@catalogId': {
           'type': 'string',
           'description': 'The catalog ID for this component, overriding any surface-level default catalogId.',
         },
-        'accessibility': {
+        '@accessibility': {
           '$ref': '#/$defs/AccessibilityAttributes',
         },
-        'metadata': {
+        '@metadata': {
           'type': 'object',
           'description': 'Optional component-level metadata for vendor extensions.',
           'properties': {
@@ -288,10 +289,11 @@ export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
         '@call',
       ],
       'unevaluatedProperties': false,
+      'returnType': 'number',
     },
     'FunctionCall': {
       'type': 'object',
-      'description': 'Invokes a named function, combining common function properties with the catalog function definition.',
+      'description': 'Invokes a named function, either a reserved system function (such as @index) or a catalog/agent function validated against its resolved catalog.',
       'allOf': [
         {
           '$ref': '#/$defs/FunctionCommon',
@@ -299,15 +301,32 @@ export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
         {
           'oneOf': [
             {
-              '$ref': 'catalog.json#/$defs/anyFunction',
+              '$ref': '#/$defs/IndexSystemFunction',
             },
             {
-              '$ref': '#/$defs/IndexSystemFunction',
+              'type': 'object',
+              'properties': {
+                '@call': {
+                  'type': 'string',
+                  'pattern': '^[^@]',
+                },
+                'catalogId': {
+                  'type': 'string',
+                },
+                'args': {
+                  'type': 'object',
+                  'description': 'Arguments passed to the function, validated against the resolved catalog\'s function schema when declared.',
+                  'additionalProperties': true,
+                },
+              },
+              'required': [
+                '@call',
+              ],
+              'additionalProperties': false,
             },
           ],
         },
       ],
-      'unevaluatedProperties': false,
     },
     'CheckRule': {
       'type': 'object',
@@ -326,7 +345,7 @@ export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
         },
         'message': {
           'type': 'string',
-          'description': 'Optional fallback error message.',
+          'description': 'Optional error message. Overrides the default message returned by a condition function call; used as a fallback when a @path-bound ValidationResult omits message.',
         },
       },
       'required': [
@@ -338,7 +357,7 @@ export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
       'type': 'object',
       'description': 'Properties for components that support renderer-side checks.',
       'properties': {
-        'checks': {
+        '@checks': {
           'type': 'array',
           'description': 'A list of validation check rules to perform on the component.',
           'items': {
@@ -424,7 +443,7 @@ export const COMMON_TYPES_SCHEMA: Record<string, unknown> = {
           'description': 'The unique ID matching the initiating function call.',
         },
         'value': {
-          'description': 'The return value of the function.',
+          'description': 'The return value of the function. For functions with returnType \'void\', set value to null.',
         },
         'error': {
           'type': 'object',

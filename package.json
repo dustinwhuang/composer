@@ -22,7 +22,7 @@
     "lint": "yarn workspaces foreach -A --exclude a2ui-composer-root run lint"
   },
   "resolutions": {
-    "@a2ui/web_core": "0.15.0"
+    "@a2ui/web_core": "0.19.1"
   },
   "packageManager": "yarn@4.5.0",
   "engines": {

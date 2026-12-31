@@ -799,7 +799,7 @@ describe('ChatPromptFactory', () => {
       expect(prompt).not.toContain('"version": "v0.9"');
       expect(prompt).not.toContain('v0.9');
       expect(prompt).not.toContain('v0_9');
-      expect(prompt).not.toContain('returnType');
+      expect(prompt).not.toContain('"returnType"');
       expect(prompt).toContain('https://a2ui.org/specification/v1_0/common_types.json');
       expect(prompt).toContain('sendDataModel');
       expect(prompt).toContain('{"@path":');
@@ -845,7 +845,7 @@ describe('ChatPromptFactory', () => {
       expect(prompt).toContain('"@path": "/mcp_arguments"');
 
       // Negative assertions
-      expect(prompt).not.toContain('returnType');
+      expect(prompt).not.toContain('"returnType"');
       expect(prompt).not.toContain('"v0.9"');
       expect(prompt).not.toContain('v0.9');
     });

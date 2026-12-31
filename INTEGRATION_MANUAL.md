@@ -77,7 +77,7 @@ import {A2uiSandboxConnection} from 'a2ui-bridge/angular';
   template: `
     <main class="sandbox-shell">
       @if (sandbox.surfaceId()) {
-        <a2ui-v09-surface [surfaceId]="sandbox.surfaceId()" />
+        <a2ui-surface [surfaceId]="sandbox.surfaceId()" />
       } @else {
         <p style="padding: 24px; color: #666; font-family: sans-serif; text-align: center;">
           Waiting for RENDER_A2UI payloads...

@@ -29,11 +29,7 @@ import {
   COMPOSER_V09_BASIC_CATALOG_ID,
   NPM_V09_BASIC_CATALOG_ID,
 } from '../../../shared/v0-9/basic-catalog-id.js';
-import {
-  BasicWithMcpCatalog,
-  BasicWithMcpNpmIdCatalog,
-  toNativeAngularEntries,
-} from './basic-with-mcp.catalog';
+import {BasicWithMcpCatalog, BasicWithMcpNpmIdCatalog} from './basic-with-mcp.catalog';
 import {SampleBasicCatalog} from './sample-basic.catalog';
 
 vi.mock('a2ui-bridge', () => ({
@@ -151,7 +147,7 @@ describe('AppComponent (v0.9)', () => {
   });
 });
 
-describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
+describe('AppComponent dual-version Angular v0.9 & v1.0', () => {
   let fixture: ComponentFixture<AppComponent>;
   let sandbox: A2uiSandboxConnection;
   let renderer: A2uiRendererService;
@@ -185,32 +181,6 @@ describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
     fixture.destroy();
   });
 
-  it('strips tagName and element in toNativeAngularEntries without mutating source', () => {
-    const entries = new Map([
-      [
-        'Text',
-        {
-          name: 'Text',
-          component: class FakeText {},
-          tagName: 'a2ui-basic-text',
-          element: class FakeEl {},
-        } as unknown as Parameters<typeof toNativeAngularEntries>[0] extends ReadonlyMap<
-          string,
-          infer V
-        >
-          ? V
-          : never,
-      ],
-    ]);
-
-    const stripped = toNativeAngularEntries(entries);
-    expect(stripped).toHaveLength(1);
-    expect('tagName' in stripped[0]).toBe(false);
-    expect('element' in stripped[0]).toBe(false);
-    expect('component' in stripped[0]).toBe(true);
-    expect('tagName' in entries.get('Text')!).toBe(true);
-  });
-
   it('registers all four catalogs for v0.9 and v1.0 coexistence', () => {
     const config = TestBed.inject(A2UI_RENDERER_CONFIG);
     const catalogs = config.catalogs as Array<{id?: string; protocolVersion?: string}>;
@@ -223,12 +193,12 @@ describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
     expect(catalogs.map(c => c.protocolVersion)).toEqual(['1.0', '1.0', '0.9', '0.9']);
   });
 
-  it('renders v0.9 payloads with native Angular a2ui-v09-text (not custom element) for both v0.9 catalog IDs', async () => {
+  it('renders v0.9 payloads with universal basic Web Components and data-a2ui-id for both v0.9 catalog IDs', async () => {
     for (const [index, catalogId] of [
       COMPOSER_V09_BASIC_CATALOG_ID,
       NPM_V09_BASIC_CATALOG_ID,
     ].entries()) {
-      const surfaceId = `v09-native-${index}`;
+      const surfaceId = `v09-universal-${index}`;
       renderer.processMessages([
         {
           version: 'v0.9',
@@ -238,7 +208,7 @@ describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
           version: 'v0.9',
           updateComponents: {
             surfaceId,
-            components: [{id: 'root', component: 'Text', text: `Native v0.9 ${index}`}],
+            components: [{id: 'root', component: 'Text', text: `Universal v0.9 ${index}`}],
           },
         },
       ]);
@@ -246,9 +216,9 @@ describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
       fixture.detectChanges();
       await fixture.whenStable();
 
-      expect(await harness.hasNativeV09Text()).toBe(true);
-      expect(await harness.getNativeV09Text()).toContain(`Native v0.9 ${index}`);
-      expect(await harness.hasUniversalV10Text()).toBe(false);
+      expect(await harness.hasBasicText()).toBe(true);
+      expect(await harness.getBasicText()).toContain(`Universal v0.9 ${index}`);
+      expect(await harness.getBasicTextA2uiId()).toBe('root');
     }
   });
 
@@ -268,11 +238,12 @@ describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(await harness.hasUniversalV10Text()).toBe(true);
-    expect(await harness.hasNativeV09Text()).toBe(false);
+    expect(await harness.hasBasicText()).toBe(true);
+    expect(await harness.getBasicText()).toContain('Coexisting v1.0');
+    expect(await harness.getBasicTextA2uiId()).toBe('root');
   });
 
-  it('dispatches v0.9 actions when clicking native Angular a2ui-v09-button', async () => {
+  it('dispatches v0.9 actions when clicking universal basic button', async () => {
     const surfaceId = 'v09-button-action';
     renderer.processMessages([
       {
@@ -288,7 +259,7 @@ describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
               id: 'root',
               component: 'Button',
               child: 'btn_label',
-              action: {event: {name: 'nativeV09Click', context: {ok: true}}},
+              action: {event: {name: 'universalV09Click', context: {ok: true}}},
             },
             {id: 'btn_label', component: 'Text', text: 'Click Me'},
           ],
@@ -299,11 +270,14 @@ describe('AppComponent dual-version native Angular v0.9 & v1.0', () => {
     fixture.detectChanges();
     await fixture.whenStable();
 
-    expect(await harness.hasNativeV09Button()).toBe(true);
-    await harness.clickNativeV09Button();
+    expect(await harness.hasBasicButton()).toBe(true);
+    expect(await harness.getBasicButtonA2uiId()).toBe('root');
+
+    await harness.clickBasicButton();
+
     expect(a2uiBridge.sendAction).toHaveBeenCalledWith(
       expect.objectContaining({
-        name: 'nativeV09Click',
+        name: 'universalV09Click',
         surfaceId,
         sourceComponentId: 'root',
       }),

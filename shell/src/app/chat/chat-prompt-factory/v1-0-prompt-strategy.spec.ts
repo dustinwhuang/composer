@@ -142,7 +142,7 @@ describe('V10PromptStrategy', () => {
     });
     expect(prompt).toContain(basicUiCatalog['$id']);
     expect(prompt).toContain('"Column"');
-    expect(prompt).not.toContain('returnType');
+    expect(prompt).not.toContain('"returnType"');
   });
 
   it('formats multi-catalog schemas and instructs cross-catalog catalogId stamping', () => {
@@ -206,7 +206,7 @@ describe('V10PromptStrategy', () => {
         includeMultimodalGuidelines: true,
         customInstructions: 'Custom rule.',
       });
-      expect(prompt).not.toContain('returnType');
+      expect(prompt).not.toContain('"returnType"');
       expect(prompt).not.toContain('v0.9');
       expect(prompt).not.toContain('"v0.9"');
     });
@@ -218,7 +218,7 @@ describe('V10PromptStrategy', () => {
         includeMultimodalGuidelines: true,
         customInstructions: 'Custom rule with MCP.',
       });
-      expect(prompt).not.toContain('returnType');
+      expect(prompt).not.toContain('"returnType"');
       expect(prompt).not.toContain('v0.9');
       expect(prompt).not.toContain('"v0.9"');
     });

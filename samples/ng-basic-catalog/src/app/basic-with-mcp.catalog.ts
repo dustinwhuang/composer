@@ -38,29 +38,11 @@ function extractCatalogEntries<T>(collection?: ReadonlyMap<string, T> | Record<s
   return Object.values(collection);
 }
 
-// TODO(upstream @a2ui/angular): Remove toNativeAngularEntries once @a2ui/angular scopes
-// useUniversalComponents per catalog or protocol version.
-/**
- * Strips `tagName` and `element` from each v0.9 `BasicCatalog` component entry so
- * `@a2ui/angular`'s `ComponentHostComponent` renders native Angular v0.9 components
- * even when `useUniversalComponents` is enabled for coexisting v1.0 custom elements.
- */
-export function toNativeAngularEntries(
-  collection?: ReadonlyMap<string, ComponentApi> | Record<string, ComponentApi>,
-): ComponentApi[] {
-  return extractCatalogEntries<ComponentApi>(collection).map(entry => {
-    const copy = {...entry} as ComponentApi & {tagName?: unknown; element?: unknown};
-    delete copy.tagName;
-    delete copy.element;
-    return copy;
-  });
-}
-
 function buildBasicWithMcpParts(basicCatalog: BasicCatalog): {
   components: ComponentApi[];
   functions: FunctionImplementation[];
 } {
-  const baseComponents = toNativeAngularEntries(basicCatalog.components);
+  const baseComponents = extractCatalogEntries<ComponentApi>(basicCatalog.components);
   const baseFunctions = extractCatalogEntries<FunctionImplementation>(basicCatalog.functions);
   const mcpFunctions = createMcpCatalogFunctions(
     {
@@ -77,7 +59,7 @@ function buildBasicWithMcpParts(basicCatalog: BasicCatalog): {
 }
 
 /**
- * Angular v0.9 catalog combining native Angular BasicCatalog components and
+ * Angular v0.9 catalog combining universal BasicCatalog components and
  * functions with MCP catalog functions under the legacy Composer catalog ID.
  */
 @Injectable()
@@ -91,7 +73,7 @@ export class BasicWithMcpCatalog extends Catalog<ComponentApi> {
 }
 
 /**
- * Angular v0.9 catalog combining native Angular BasicCatalog components and
+ * Angular v0.9 catalog combining universal BasicCatalog components and
  * functions with MCP catalog functions under the published NPM catalog ID,
  * reusing the already-built components and functions from `BasicWithMcpCatalog`.
  */

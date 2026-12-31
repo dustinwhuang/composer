@@ -5,85 +5,84 @@ __metadata:
   version: 8
   cacheKey: 10c0
 
-"@a2ui/angular@npm:0.14.0":
-  version: 0.14.0
-  resolution: "@a2ui/angular@npm:0.14.0"
+"@a2ui/angular@npm:0.20.1":
+  version: 0.20.1
+  resolution: "@a2ui/angular@npm:0.20.1"
   dependencies:
-    "@a2ui/web_core": "npm:^0.15.0"
+    "@a2ui/web_core": "npm:^0.19.1"
     tslib: "npm:^2.8.1"
     zod: "npm:^3.25.76"
   peerDependencies:
-    "@a2ui/markdown-it": ^0.2.2
-    "@angular/common": ^21.2.5
-    "@angular/core": ^21.2.5
-    "@angular/platform-browser": ^21.2.5
+    "@a2ui/markdown-it": ^0.2.7
+    "@angular/common": ^22.2.3
+    "@angular/core": ^22.2.3
+    "@angular/platform-browser": ^22.2.3
   peerDependenciesMeta:
     "@a2ui/markdown-it":
       optional: true
-  checksum: 10c0/2a9155422813a3df5f9723ea5246f05b0cf5a68dd471fba5b237837b6a94cf586967b44fda53c0a96365384357de196c6433498ccbe413b64a0729d201d872b9
+  checksum: 10c0/8a229cf05cf76336f4a297acabe12b71e8e66745b5f09770dda5520e67aa999876ab2be1e6af77d3979df8c78ce9816e5d1e47ad5868533beb86503c243b7fb9
   languageName: node
   linkType: hard
 
-"@a2ui/lit@npm:0.15.0":
-  version: 0.15.0
-  resolution: "@a2ui/lit@npm:0.15.0"
+"@a2ui/lit@npm:0.17.3":
+  version: 0.17.3
+  resolution: "@a2ui/lit@npm:0.17.3"
   dependencies:
-    "@a2ui/web_core": "npm:^0.15.0"
+    "@a2ui/web_core": "npm:^0.19.1"
     "@lit-labs/signals": "npm:^0.3.0"
     "@lit/context": "npm:^1.1.6"
     lit: "npm:^3.3.3"
     signal-utils: "npm:^0.21.1"
     zod: "npm:^3.25.76"
   peerDependencies:
-    "@a2ui/markdown-it": ^0.2.2
+    "@a2ui/markdown-it": ^0.2.7
   peerDependenciesMeta:
     "@a2ui/markdown-it":
       optional: true
-  checksum: 10c0/ec13986d5734d4bf36035f908aaccfc937e2a87b82f6accdbb101935e999837af23dfde568e4a05f6da03ebd110f99e92df2aa0231bbf16a0766536de0f28fd0
+  checksum: 10c0/04ca83e3d379f88a2c3d02c6dd512b30642f77238b200faf6c8a737b94c1828a6073ef4a2a271671758648e6db27190b9aae8d9dc883dfc884c0cca663d3dc6b
   languageName: node
   linkType: hard
 
-"@a2ui/markdown-it@npm:0.2.6, @a2ui/markdown-it@npm:^0.2.2":
-  version: 0.2.6
-  resolution: "@a2ui/markdown-it@npm:0.2.6"
+"@a2ui/markdown-it@npm:0.2.7, @a2ui/markdown-it@npm:^0.2.7":
+  version: 0.2.7
+  resolution: "@a2ui/markdown-it@npm:0.2.7"
   dependencies:
-    dompurify: "npm:^3.4.17"
+    dompurify: "npm:^3.5.0"
     markdown-it: "npm:^14.2.0"
   peerDependencies:
-    "@a2ui/web_core": ^0.18.0
-  checksum: 10c0/f344bd9bedd97577c023db9167117f52f2edf7935dce08f10c2e2ed91e253a6bc06ab094a567c653a541fbe12bccc9c2ab5deef6eb4b2d107fdaee2a340d2f65
+    "@a2ui/web_core": ^0.19.0
+  checksum: 10c0/abef20789cd9f13524ddbaac37a6cd00b4faef1c8e2446e79a7d1860c8e13a44b37c58268783c27362d96cde767cdf51ba370426c00b8278d3a14bed23d0f5fb
   languageName: node
   linkType: hard
 
-"@a2ui/react@npm:0.15.0":
-  version: 0.15.0
-  resolution: "@a2ui/react@npm:0.15.0"
+"@a2ui/react@npm:0.17.3":
+  version: 0.17.3
+  resolution: "@a2ui/react@npm:0.17.3"
   dependencies:
-    "@a2ui/markdown-it": "npm:^0.2.2"
-    "@a2ui/web_core": "npm:^0.15.0"
+    "@a2ui/markdown-it": "npm:^0.2.7"
+    "@a2ui/web_core": "npm:^0.19.1"
     clsx: "npm:^2.1.1"
     markdown-it: "npm:^14.2.0"
     zod: "npm:^3.25.76"
   peerDependencies:
-    react: ^18.0.0 || ^19.0.0
-    react-dom: ^18.0.0 || ^19.0.0
+    react: ^17.0.0 || ^18.0.0 || ^19.0.0
+    react-dom: ^17.0.0 || ^18.0.0 || ^19.0.0
     zod: ^3.25.76
-  checksum: 10c0/f939119d5abf42be26155b452bd0f703a1d763f42f4b9360adcf09464b9640249c796978d1391ac607786ec03e02bff338b8be93ce065ba30e672b58e5cc2475
+  checksum: 10c0/c49ab73b204a38d1a850a5001ae08145af3e4e6b9edf7db95b0255a5f3f06156cf8d2cc7bc8d0a2a073ef0857dfe037d89b62ef52fa56c2b7314bde9f12d35c2
   languageName: node
   linkType: hard
 
-"@a2ui/web_core@npm:0.15.0":
-  version: 0.15.0
-  resolution: "@a2ui/web_core@npm:0.15.0"
+"@a2ui/web_core@npm:0.19.1":
+  version: 0.19.1
+  resolution: "@a2ui/web_core@npm:0.19.1"
   dependencies:
     "@lit/context": "npm:^1.1.6"
     "@preact/signals-core": "npm:^1.14.2"
     lit: "npm:^3.3.3"
-    redos-detector: "npm:^6.1.4"
     validate-color: "npm:^2.2.4"
     zod: "npm:^3.25.76"
     zod-to-json-schema: "npm:^3.25.2"
-  checksum: 10c0/9c235ef60bf87003120d1f336dd5d6a9b04db5f3e018f86633c502d7eb5b6bc17b2267a9514f160d84591615210b79dcd3367e7377d0a4601eaec86fc06f589f
+  checksum: 10c0/1f15636fe152070d7d0976ccebea822f022a1a7e20165d07c79dcf5f5b945e46400a650172ed953d7657ea1f1968592222daaeece599139ed90835b60e78ed20
   languageName: node
   linkType: hard
 
@@ -3842,9 +3841,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "a2ui-bridge@workspace:bridge"
   dependencies:
-    "@a2ui/angular": "npm:0.14.0"
-    "@a2ui/lit": "npm:0.15.0"
-    "@a2ui/web_core": "npm:0.15.0"
+    "@a2ui/angular": "npm:0.20.1"
+    "@a2ui/lit": "npm:0.17.3"
+    "@a2ui/web_core": "npm:0.19.1"
     "@angular/core": "npm:22.3.3"
     "@lit/context": "npm:1.1.6"
     "@modelcontextprotocol/sdk": "npm:1.32.2"
@@ -3866,9 +3865,9 @@ __metadata:
     vitest: "npm:4.1.12"
     zod: "npm:4.6.7"
   peerDependencies:
-    "@a2ui/angular": 0.14.0
-    "@a2ui/lit": 0.15.0
-    "@angular/core": 22.2.3
+    "@a2ui/angular": 0.20.1
+    "@a2ui/lit": 0.17.3
+    "@angular/core": 22.3.3
     lit: 3.3.3
     react: 19.2.8
     react-dom: 19.2.8
@@ -3925,7 +3924,7 @@ __metadata:
     a2ui-bridge: "npm:0.1.0"
     angular-eslint: "npm:22.8.0"
     dockview-core: "npm:7.0.4"
-    dompurify: "npm:3.5.1"
+    dompurify: "npm:3.5.2"
     eslint: "npm:10.17.0"
     jsdom: "npm:29.1.1"
     lit-basic-catalog: "npm:0.1.0"
@@ -4811,7 +4810,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dompurify@npm:*, dompurify@npm:3.5.1, dompurify@npm:^3.4.1, dompurify@npm:^3.4.17":
+"dompurify@npm:*, dompurify@npm:^3.4.1":
   version: 3.5.1
   resolution: "dompurify@npm:3.5.1"
   dependencies:
@@ -4832,6 +4831,18 @@ __metadata:
     "@types/trusted-types":
       optional: true
   checksum: 10c0/6a12251ef5e700fc91b6d96d33e9f8b5fd590c55276f632cf42d182c5808e9f48d5bef435ab26eac235dfcc05ed8fe95e1c8308dcc502bf1050e561f14d0361a
+  languageName: node
+  linkType: hard
+
+"dompurify@npm:3.5.2, dompurify@npm:^3.5.0":
+  version: 3.5.2
+  resolution: "dompurify@npm:3.5.2"
+  dependencies:
+    "@types/trusted-types": "npm:^2.0.7"
+  dependenciesMeta:
+    "@types/trusted-types":
+      optional: true
+  checksum: 10c0/58f591f15cda318f66917d35844ec119b99e00d03b0f3d1de28caf9f36baa36462fdc70199e1bdad321b7a6cce91db6197f7ea50d58292f9cf76de0ecc0c816c
   languageName: node
   linkType: hard
 
@@ -6203,7 +6214,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"jsesc@npm:^3.0.2, jsesc@npm:~3.1.0":
+"jsesc@npm:^3.0.2":
   version: 3.1.0
   resolution: "jsesc@npm:3.1.0"
   bin:
@@ -6487,9 +6498,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "lit-basic-catalog@workspace:samples/lit-basic-catalog"
   dependencies:
-    "@a2ui/lit": "npm:0.15.0"
-    "@a2ui/markdown-it": "npm:0.2.6"
-    "@a2ui/web_core": "npm:0.15.0"
+    "@a2ui/lit": "npm:0.17.3"
+    "@a2ui/markdown-it": "npm:0.2.7"
+    "@a2ui/web_core": "npm:0.19.1"
     "@lit-labs/signals": "npm:0.3.0"
     "@lit/context": "npm:1.1.6"
     a2ui-bridge: "npm:0.1.0"
@@ -7536,9 +7547,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "ng-basic-catalog@workspace:samples/ng-basic-catalog"
   dependencies:
-    "@a2ui/angular": "npm:0.14.0"
-    "@a2ui/markdown-it": "npm:0.2.6"
-    "@a2ui/web_core": "npm:0.15.0"
+    "@a2ui/angular": "npm:0.20.1"
+    "@a2ui/markdown-it": "npm:0.2.7"
+    "@a2ui/web_core": "npm:0.19.1"
     "@angular/build": "npm:22.3.2"
     "@angular/cdk": "npm:22.3.4"
     "@angular/cli": "npm:22.3.2"
@@ -8224,9 +8235,9 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "react-basic-catalog@workspace:samples/react-basic-catalog"
   dependencies:
-    "@a2ui/markdown-it": "npm:0.2.6"
-    "@a2ui/react": "npm:0.15.0"
-    "@a2ui/web_core": "npm:0.15.0"
+    "@a2ui/markdown-it": "npm:0.2.7"
+    "@a2ui/react": "npm:0.17.3"
+    "@a2ui/web_core": "npm:0.19.1"
     "@types/react": "npm:19.2.17"
     "@types/react-dom": "npm:19.2.3"
     "@vitejs/plugin-react": "npm:6.0.3"
@@ -8303,7 +8314,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "react-slack-catalog@workspace:samples/react-slack-catalog"
   dependencies:
-    "@a2ui/web_core": "npm:0.15.0"
+    "@a2ui/web_core": "npm:0.19.1"
     "@copilotkit/channels-slack": "npm:0.10.0"
     "@copilotkit/channels-ui": "npm:0.10.0"
     "@slack/types": "npm:2.22.0"
@@ -8343,32 +8354,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"redos-detector@npm:^6.1.4":
-  version: 6.1.4
-  resolution: "redos-detector@npm:6.1.4"
-  dependencies:
-    regjsparser: "npm:0.13.0"
-  bin:
-    redos-detector: bin.js
-  checksum: 10c0/5119a875985da41a83883f533cd5117048ba2f418a0f4f00aa8825489ee3bdc391c47ead0d1936e64edc584c47a4997fe85d671037a539ee926f883a67a44c60
-  languageName: node
-  linkType: hard
-
 "reflect-metadata@npm:^0.2.0":
   version: 0.2.2
   resolution: "reflect-metadata@npm:0.2.2"
   checksum: 10c0/1cd93a15ea291e420204955544637c264c216e7aac527470e393d54b4bb075f10a17e60d8168ec96600c7e0b9fcc0cb0bb6e91c3fbf5b0d8c9056f04e6ac1ec2
-  languageName: node
-  linkType: hard
-
-"regjsparser@npm:0.13.0":
-  version: 0.13.0
-  resolution: "regjsparser@npm:0.13.0"
-  dependencies:
-    jsesc: "npm:~3.1.0"
-  bin:
-    regjsparser: bin/parser
-  checksum: 10c0/4702f85cda09f67747c1b2fb673a0f0e5d1ba39d55f177632265a0be471ba59e3f320623f411649141f752b126b8126eac3ff4c62d317921e430b0472bfc6071
   languageName: node
   linkType: hard
 

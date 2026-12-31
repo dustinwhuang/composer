@@ -49,9 +49,9 @@ const MATERIAL_V09_CATALOG_ID = 'https://a2ui.org/specification/v0_9/material_ca
 const V10_BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 
 const SAMPLE_RENDERERS = [
-  {name: 'Angular', url: RENDERER_URLS.angular, isAngular: true},
-  {name: 'Lit', url: RENDERER_URLS.lit, isAngular: false},
-  {name: 'React', url: RENDERER_URLS.react, isAngular: false},
+  {name: 'Angular', url: RENDERER_URLS.angular},
+  {name: 'Lit', url: RENDERER_URLS.lit},
+  {name: 'React', url: RENDERER_URLS.react},
 ] as const;
 
 interface MonacoMarker {
@@ -282,11 +282,8 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
         const iframe = previewFrame(page);
         await expect(iframe.getByText(label)).toBeVisible({timeout: 20_000});
 
-        if (renderer.isAngular) {
-          await expect(iframe.locator('a2ui-v09-text').first()).toContainText(label);
-          await expect(iframe.locator('a2ui-v09-button').first()).toBeVisible();
-          await expect(iframe.locator('a2ui-basic-text')).toHaveCount(0);
-        }
+        await expect(iframe.locator('a2ui-basic-text').first()).toContainText(label);
+        await expect(iframe.locator('a2ui-basic-button').first()).toBeVisible();
 
         await expect.poll(() => getMonacoErrorMarkers(page)).toEqual([]);
         expect(await getJsonValidationProblems(page)).toEqual([]);
@@ -325,10 +322,7 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
         await waitForPreviewTab(page);
         const iframe = previewFrame(page);
         await expect(iframe.getByText(label)).toBeVisible({timeout: 20_000});
-        if (renderer.isAngular) {
-          await expect(iframe.locator('a2ui-v09-text').first()).toContainText(label);
-          await expect(iframe.locator('a2ui-basic-text')).toHaveCount(0);
-        }
+        await expect(iframe.locator('a2ui-basic-text').first()).toContainText(label);
         await expect.poll(() => getMonacoErrorMarkers(page)).toEqual([]);
         expect(await getJsonValidationProblems(page)).toEqual([]);
       });
@@ -353,10 +347,7 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
         await expect(iframe.getByText('Pick-up Location')).toBeVisible();
         await expect(iframe.getByText('Pick-up Date')).toBeVisible();
         await expect(iframe.getByRole('button', {name: 'Search Cars'})).toBeVisible();
-        if (renderer.isAngular) {
-          await expect(iframe.locator('a2ui-v09-text').first()).toContainText('Book a Car');
-          await expect(iframe.locator('a2ui-basic-text')).toHaveCount(0);
-        }
+        await expect(iframe.locator('a2ui-basic-text').first()).toContainText('Book a Car');
         await expect.poll(() => getMonacoErrorMarkers(page)).toEqual([]);
         expect(await getJsonValidationProblems(page)).toEqual([]);
         expect(unexpectedErrors).toEqual([]);
@@ -394,10 +385,9 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
       page,
       makeV09InteractivePayload(COMPOSER_V09_CATALOG_ID, 'Toggle Step v0.9'),
     );
-    await expect(iframe.locator('a2ui-v09-text').first()).toContainText('Toggle Step v0.9', {
+    await expect(iframe.locator('a2ui-basic-text').first()).toContainText('Toggle Step v0.9', {
       timeout: 20_000,
     });
-    await expect(iframe.locator('a2ui-basic-text')).toHaveCount(0);
     await expect.poll(() => getMonacoErrorMarkers(page)).toEqual([]);
 
     // Step 2: v1.0
@@ -405,7 +395,6 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
     await expect(iframe.locator('a2ui-basic-text').first()).toContainText('Toggle Step v1.0', {
       timeout: 20_000,
     });
-    await expect(iframe.locator('a2ui-v09-text')).toHaveCount(0);
     await expect.poll(() => getMonacoErrorMarkers(page)).toEqual([]);
 
     // Step 3: back to v0.9
@@ -413,11 +402,10 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
       page,
       makeV09InteractivePayload(NPM_V09_CATALOG_ID, 'Toggle Step v0.9 Restored'),
     );
-    await expect(iframe.locator('a2ui-v09-text').first()).toContainText(
+    await expect(iframe.locator('a2ui-basic-text').first()).toContainText(
       'Toggle Step v0.9 Restored',
       {timeout: 20_000},
     );
-    await expect(iframe.locator('a2ui-basic-text')).toHaveCount(0);
     await expect.poll(() => getMonacoErrorMarkers(page)).toEqual([]);
     expect(await getJsonValidationProblems(page)).toEqual([]);
     const errorOrWarningHistory = (await getErrorLoggerHistory(page)).filter(item =>
@@ -685,7 +673,7 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
     await page.getByRole('button', {name: 'New Session'}).click();
     await promptInput.fill('Build a v0.9 status card');
     await sendBtn.click();
-    await expect(previewFrame(page).locator('a2ui-v09-text').first()).toContainText(
+    await expect(previewFrame(page).locator('a2ui-basic-text').first()).toContainText(
       'Explicit v0.9 Card',
       {timeout: 20_000},
     );
@@ -696,7 +684,7 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
     // Follow-up edit on the v0.9 draft without naming a version -> keeps v0.9
     await promptInput.fill('Change the status to Ready');
     await sendBtn.click();
-    await expect(previewFrame(page).locator('a2ui-v09-text').first()).toContainText(
+    await expect(previewFrame(page).locator('a2ui-basic-text').first()).toContainText(
       'Status: Ready',
       {timeout: 20_000},
     );
@@ -711,7 +699,6 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
       'Switched back to v1.0',
       {timeout: 20_000},
     );
-    await expect(previewFrame(page).locator('a2ui-v09-text')).toHaveCount(0);
     requests = await getCapturedGeminiRequests(page);
     expect(requests).toHaveLength(4);
     expect(getRequestSystemPrompt(requests[3])).toContain(V10_BASIC_CATALOG_ID);
@@ -723,7 +710,6 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
       'Confirmed v1.0',
       {timeout: 20_000},
     );
-    await expect(previewFrame(page).locator('a2ui-v09-text')).toHaveCount(0);
     requests = await getCapturedGeminiRequests(page);
     expect(requests).toHaveLength(5);
     expect(getRequestSystemPrompt(requests[4])).toContain(V10_BASIC_CATALOG_ID);
@@ -772,7 +758,7 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
       page,
       makeV09InteractivePayload(COMPOSER_V09_CATALOG_ID, 'Recover v0.9'),
     );
-    await expect(previewFrame(page).locator('a2ui-v09-text').first()).toContainText(
+    await expect(previewFrame(page).locator('a2ui-basic-text').first()).toContainText(
       'Recover v0.9',
       {
         timeout: 20_000,
@@ -800,7 +786,7 @@ test.describe('Dual-version v0.9 and v1.0 basic renderers', () => {
 
     // Switch back to dual-version Angular Basic -> clean render and no stale Monaco markers or new errors
     await switchRenderer(page, 'Angular Basic');
-    await expect(previewFrame(page).locator('a2ui-v09-text').first()).toContainText(
+    await expect(previewFrame(page).locator('a2ui-basic-text').first()).toContainText(
       'Recover v0.9',
       {
         timeout: 20_000,
