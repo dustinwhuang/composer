@@ -30,6 +30,7 @@ import {HostCommunication} from '../../shell/host-communication/host-communicati
 import {CatalogManagement} from '../../storage/catalog-management/catalog-management';
 import {Catalog} from '../../storage/models/catalog-storage.model';
 import {formatJson} from '../../utils/json';
+import {ErrorLogger} from '../error-logger.service';
 import {ComponentTree} from './component-tree';
 import {ComponentCommentDialogHarness} from './component-comment-dialog/test/component-comment-dialog.harness';
 import {ComponentTreeHarness} from './test/component-tree.harness';
@@ -376,7 +377,446 @@ describe('ComponentTree', () => {
     fixture.detectChanges();
 
     expect(await harness.hasTruncatedBadge()).toBe(true);
+    expect(await harness.getTruncatedBadgeTooltipText()).toBe(
+      'Tree expansion stopped early because the tree exceeded the display node limit.',
+    );
     expect(await harness.getRowIds()).toEqual(['#root']);
+  });
+
+  describe('schema truncation warnings and truncated badge', () => {
+    const createOversizedSchemaComponents = (): NonNullable<Catalog['components']> => {
+      const manyProperties: Record<string, unknown> = {};
+      for (let i = 0; i < 300; i++) {
+        manyProperties[`p${i}`] = {$ref: `${COMMON}/Child`};
+      }
+      return {
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      };
+    };
+
+    const oversizedSurfaceDraft = (keptText = 'Kept'): string =>
+      surfaceDraft([
+        {id: 'root', component: 'ManySlots', p0: 'kept', p299: 'omitted'},
+        {id: 'kept', component: 'Text', text: keptText},
+        {id: 'omitted', component: 'Text', text: 'Omitted'},
+      ]);
+
+    it('renders the truncated warning badge, unreachable header, and logs an ErrorLogger warning when schema traversal hits limits', async () => {
+      const errorLogger = TestBed.inject(ErrorLogger);
+      const warnSpy = vi.spyOn(errorLogger, 'warn');
+      const oversizedCatalog: Catalog = {
+        catalogId: 'oversized-schema-catalog',
+        components: createOversizedSchemaComponents(),
+      };
+
+      activeCatalog.set(oversizedCatalog);
+      activeDraft.set(oversizedSurfaceDraft());
+      fixture.detectChanges();
+
+      expect(await harness.hasTruncatedBadge()).toBe(true);
+      expect(await harness.getTruncatedBadgeTooltipText()).toBe(
+        'Catalog schema traversal hit safety limits; some child references may be omitted and appear unreachable.',
+      );
+      expect(await harness.hasUnreachableHeader()).toBe(true);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith({
+        sourceTag: '[ComponentTree]',
+        message:
+          'Catalog schema traversal for "oversized-schema-catalog" reached safety limits; ' +
+          'some child references may be omitted and appear unreachable in the component tree.',
+      });
+    });
+
+    it('does not emit duplicate warnings across draft edits for the same catalog', () => {
+      const errorLogger = TestBed.inject(ErrorLogger);
+      const warnSpy = vi.spyOn(errorLogger, 'warn');
+      const oversizedCatalog: Catalog = {
+        catalogId: 'oversized-schema-catalog',
+        components: createOversizedSchemaComponents(),
+      };
+      activeCatalog.set(oversizedCatalog);
+      activeDraft.set(oversizedSurfaceDraft());
+      fixture.detectChanges();
+      warnSpy.mockClear();
+
+      activeDraft.set(oversizedSurfaceDraft('Updated'));
+      fixture.detectChanges();
+
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('logs a warning for each distinct truncated catalog using $id when catalogId is absent', () => {
+      const errorLogger = TestBed.inject(ErrorLogger);
+      const warnSpy = vi.spyOn(errorLogger, 'warn');
+      const firstCatalog: Catalog = {
+        catalogId: 'oversized-schema-catalog',
+        components: createOversizedSchemaComponents(),
+      };
+      const secondCatalog: Catalog = {
+        $id: 'https://example.com/second-oversized-catalog.json',
+        components: createOversizedSchemaComponents(),
+      };
+      activeCatalog.set(firstCatalog);
+      activeDraft.set(oversizedSurfaceDraft());
+      fixture.detectChanges();
+      warnSpy.mockClear();
+
+      activeCatalog.set(secondCatalog);
+      fixture.detectChanges();
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith({
+        sourceTag: '[ComponentTree]',
+        message:
+          'Catalog schema traversal for "https://example.com/second-oversized-catalog.json" reached safety limits; ' +
+          'some child references may be omitted and appear unreachable in the component tree.',
+      });
+    });
+
+    it('does not re-emit a warning when switching back to a catalog that already warned', () => {
+      const errorLogger = TestBed.inject(ErrorLogger);
+      const warnSpy = vi.spyOn(errorLogger, 'warn');
+      const firstCatalog: Catalog = {
+        catalogId: 'first-oversized-catalog',
+        components: createOversizedSchemaComponents(),
+      };
+      const secondCatalog: Catalog = {
+        catalogId: 'second-oversized-catalog',
+        components: createOversizedSchemaComponents(),
+      };
+      activeCatalog.set(firstCatalog);
+      activeDraft.set(oversizedSurfaceDraft());
+      fixture.detectChanges();
+      activeCatalog.set(secondCatalog);
+      fixture.detectChanges();
+      warnSpy.mockClear();
+
+      activeCatalog.set(firstCatalog);
+      fixture.detectChanges();
+
+      expect(warnSpy).not.toHaveBeenCalled();
+    });
+
+    it('sanitizes C0/C1/Bidi controls and quotes in catalogId without reading $id eagerly', () => {
+      const errorLogger = TestBed.inject(ErrorLogger);
+      const warnSpy = vi.spyOn(errorLogger, 'warn');
+      let eagerDollarIdReads = 0;
+      const controlCharCatalog: Catalog = {
+        catalogId: 'bad"\n\t\u0085\u009b\u202Eid',
+        get $id() {
+          eagerDollarIdReads++;
+          return 'should-not-be-read';
+        },
+        components: createOversizedSchemaComponents(),
+      };
+
+      activeCatalog.set(controlCharCatalog);
+      activeDraft.set(oversizedSurfaceDraft());
+      fixture.detectChanges();
+
+      expect(eagerDollarIdReads).toBe(0);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(warnSpy).toHaveBeenCalledWith({
+        sourceTag: '[ComponentTree]',
+        message:
+          'Catalog schema traversal for "bad\\" id" reached safety limits; ' +
+          'some child references may be omitted and appear unreachable in the component tree.',
+      });
+    });
+
+    const catalogLabelCases: ReadonlyArray<{
+      readonly scenario: string;
+      readonly createCatalog: () => Catalog;
+      readonly expectedLabel: string;
+    }> = [
+      {
+        scenario: 'truncates identifiers past 200 code points without splitting a surrogate pair',
+        createCatalog: () => ({
+          catalogId: `${'a'.repeat(199)}😀overflow`,
+          components: createOversizedSchemaComponents(),
+        }),
+        expectedLabel: `"${'a'.repeat(199)}😀"`,
+      },
+      {
+        scenario: 'falls back to $id when catalogId is whitespace-only',
+        createCatalog: () => ({
+          catalogId: '   ',
+          $id: 'https://example.com/fallback-id.json',
+          components: createOversizedSchemaComponents(),
+        }),
+        expectedLabel: '"https://example.com/fallback-id.json"',
+      },
+      {
+        scenario: 'falls back to $id when catalogId is not a string',
+        createCatalog: () => ({
+          catalogId: 12345 as unknown as string,
+          $id: 'https://example.com/non-string-fallback.json',
+          components: createOversizedSchemaComponents(),
+        }),
+        expectedLabel: '"https://example.com/non-string-fallback.json"',
+      },
+      {
+        scenario:
+          'falls back to a generic label when catalogId is non-string and $id contains only control characters',
+        createCatalog: () => ({
+          catalogId: 12345 as unknown as string,
+          $id: '\u0007\u0085\u202E',
+          components: createOversizedSchemaComponents(),
+        }),
+        expectedLabel: 'the active catalog',
+      },
+      {
+        scenario: 'falls back to a generic label when catalogId and $id are inherited',
+        createCatalog: () =>
+          Object.assign(Object.create({catalogId: 'inherited-id', $id: 'inherited-dollar-id'}), {
+            components: createOversizedSchemaComponents(),
+          }) as Catalog,
+        expectedLabel: 'the active catalog',
+      },
+    ];
+
+    for (const {scenario, createCatalog, expectedLabel} of catalogLabelCases) {
+      it(scenario, () => {
+        const errorLogger = TestBed.inject(ErrorLogger);
+        const warnSpy = vi.spyOn(errorLogger, 'warn');
+        const catalog = createCatalog();
+
+        activeCatalog.set(catalog);
+        activeDraft.set(oversizedSurfaceDraft());
+        fixture.detectChanges();
+
+        expect(warnSpy).toHaveBeenCalledTimes(1);
+        expect(warnSpy).toHaveBeenCalledWith({
+          sourceTag: '[ComponentTree]',
+          message:
+            `Catalog schema traversal for ${expectedLabel} reached safety limits; ` +
+            'some child references may be omitted and appear unreachable in the component tree.',
+        });
+      });
+    }
+
+    it('opens the truncated badge tooltip when the badge button is clicked', async () => {
+      activeCatalog.set({
+        catalogId: 'oversized-schema-catalog',
+        components: createOversizedSchemaComponents(),
+      });
+      activeDraft.set(oversizedSurfaceDraft());
+      fixture.detectChanges();
+      vi.useFakeTimers();
+
+      try {
+        await harness.clickTruncatedBadge();
+        vi.advanceTimersByTime(50);
+
+        expect(await harness.isTruncatedBadgeTooltipOpen()).toBe(true);
+      } finally {
+        await harness.hideTruncatedBadgeTooltip();
+        vi.advanceTimersByTime(50);
+        vi.useRealTimers();
+      }
+    });
+
+    it('keeps the truncated badge tooltip open when clicked while already hovered', async () => {
+      activeCatalog.set({
+        catalogId: 'oversized-schema-catalog',
+        components: createOversizedSchemaComponents(),
+      });
+      activeDraft.set(oversizedSurfaceDraft());
+      fixture.detectChanges();
+      vi.useFakeTimers();
+
+      try {
+        await harness.showTruncatedBadgeTooltip();
+        vi.advanceTimersByTime(50);
+        expect(await harness.isTruncatedBadgeTooltipOpen()).toBe(true);
+
+        await harness.clickTruncatedBadge();
+        vi.advanceTimersByTime(50);
+
+        expect(await harness.isTruncatedBadgeTooltipOpen()).toBe(true);
+      } finally {
+        await harness.hideTruncatedBadgeTooltip();
+        vi.advanceTimersByTime(50);
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  it('renders distinct truncation tooltips across multiple surfaces in one draft', async () => {
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/Child`};
+    }
+    const multiCatalog: Catalog = {
+      catalogId: 'multi-surface-catalog',
+      components: {
+        Column: {properties: {children: {$ref: `${COMMON}/ChildList`}}},
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    activeCatalog.set(multiCatalog);
+    activeDraft.set(
+      formatJson([
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 's-node',
+            catalogId: 'multi-surface-catalog',
+            components: [
+              {id: 'root', component: 'Column', children: ['seed']},
+              {id: 'seed', component: 'Text', text: 'Seed'},
+            ],
+          },
+        },
+      ]),
+    );
+    fixture.detectChanges();
+    // Collapse s-node's root first so jsdom does not instantiate 5,000 MatTooltip DOM rows.
+    await harness.toggleRow('#root');
+
+    const levels = Array.from({length: 12}, (_, index) => ({
+      id: `n${index}`,
+      component: 'Column',
+      children: [`n${index + 1}`, `n${index + 1}`],
+    }));
+    activeDraft.set(
+      formatJson([
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 's-node',
+            catalogId: 'multi-surface-catalog',
+            components: [
+              {id: 'root', component: 'Column', children: ['n0', 'n0']},
+              ...levels,
+              {id: 'n12', component: 'Text', text: 'Leaf'},
+            ],
+          },
+        },
+        {
+          version: '1.0',
+          createSurface: {
+            surfaceId: 's-schema',
+            catalogId: 'multi-surface-catalog',
+            components: [
+              {id: 'root', component: 'ManySlots', p0: 'kept', p299: 'omitted'},
+              {id: 'kept', component: 'Text', text: 'Kept'},
+              {id: 'omitted', component: 'Text', text: 'Omitted'},
+            ],
+          },
+        },
+      ]),
+    );
+    fixture.detectChanges();
+
+    expect(await harness.getTruncatedBadgeTooltipText(0)).toBe(
+      'Tree expansion stopped early because the tree exceeded the display node limit.',
+    );
+    expect(await harness.getTruncatedBadgeTooltipText(1)).toBe(
+      'Catalog schema traversal hit safety limits; some child references may be omitted and appear unreachable.',
+    );
+    expect(await harness.getTruncatedBadgeTooltipText(2)).toBeNull();
+  });
+
+  it('does not log a schema warning when truncation is caused only by MAX_NODES', async () => {
+    const errorLogger = TestBed.inject(ErrorLogger);
+    const warnSpy = vi.spyOn(errorLogger, 'warn');
+    activeCatalog.set(MERGED_CATALOG);
+    fixture.detectChanges();
+    await harness.toggleRow('#root');
+
+    const levels = Array.from({length: 12}, (_, index) => ({
+      id: `n${index}`,
+      component: 'Column',
+      children: [`n${index + 1}`, `n${index + 1}`],
+    }));
+    activeDraft.set(
+      surfaceDraft([
+        {id: 'root', component: 'Column', children: ['n0', 'n0']},
+        ...levels,
+        {id: 'n12', component: 'Text', text: 'Leaf'},
+      ]),
+    );
+    fixture.detectChanges();
+
+    expect(await harness.hasTruncatedBadge()).toBe(true);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('explains both schema and display node limits in the tooltip when both trigger on one surface', async () => {
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/Child`};
+    }
+    const combinedCatalog: Catalog = {
+      catalogId: 'combined-limits-catalog',
+      components: {
+        Column: {properties: {children: {$ref: `${COMMON}/ChildList`}}},
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    activeCatalog.set(combinedCatalog);
+    fixture.detectChanges();
+    await harness.toggleRow('#root');
+
+    const levels = Array.from({length: 12}, (_, index) => ({
+      id: `n${index}`,
+      component: 'Column',
+      children: [`n${index + 1}`, `n${index + 1}`],
+    }));
+    activeDraft.set(
+      surfaceDraft([
+        {id: 'root', component: 'Column', children: ['n0', 'n0', 'many']},
+        ...levels,
+        {id: 'n12', component: 'Text', text: 'Leaf'},
+        {id: 'many', component: 'ManySlots', p299: 'hidden'},
+        {id: 'hidden', component: 'Text', text: 'Hidden'},
+      ]),
+    );
+    fixture.detectChanges();
+
+    expect(await harness.hasTruncatedBadge()).toBe(true);
+    expect(await harness.getTruncatedBadgeTooltipText()).toBe(
+      'Catalog schema traversal hit safety limits and tree expansion exceeded the display node limit; some child references may be omitted and appear unreachable.',
+    );
+  });
+
+  it('defers logging the schema warning until the draft actually renders a truncated component type', async () => {
+    const errorLogger = TestBed.inject(ErrorLogger);
+    const warnSpy = vi.spyOn(errorLogger, 'warn');
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/Child`};
+    }
+    const oversizedCatalog: Catalog = {
+      catalogId: 'deferred-warning-catalog',
+      components: {
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    activeCatalog.set(oversizedCatalog);
+    activeDraft.set(surfaceDraft([{id: 'root', component: 'Text', text: 'Safe'}]));
+    fixture.detectChanges();
+
+    expect(await harness.hasTruncatedBadge()).toBe(false);
+    expect(warnSpy).not.toHaveBeenCalled();
+
+    activeDraft.set(
+      surfaceDraft([
+        {id: 'root', component: 'ManySlots', p0: 'kept', p299: 'omitted'},
+        {id: 'kept', component: 'Text', text: 'Kept'},
+        {id: 'omitted', component: 'Text', text: 'Omitted'},
+      ]),
+    );
+    fixture.detectChanges();
+
+    expect(await harness.hasTruncatedBadge()).toBe(true);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
   describe('selection and keyboard navigation', () => {

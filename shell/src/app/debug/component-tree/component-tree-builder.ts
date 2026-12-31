@@ -70,8 +70,18 @@ export interface SurfaceComponentTree {
   readonly unreachable: readonly ComponentTreeNode[];
   /** Number of defined components. */
   readonly componentCount: number;
-  /** True if expansion stopped early because the tree was too large. */
+  /**
+   * True if the tree may be incomplete because expansion stopped at the node
+   * limit or catalog schema traversal hit a safety limit.
+   */
   readonly truncated: boolean;
+  /** True if tree expansion stopped early because the display node limit was reached. */
+  readonly nodeTruncated: boolean;
+  /**
+   * True if catalog schema traversal hit a safety limit for at least one
+   * component type in this surface, so some child references may be omitted.
+   */
+  readonly schemaTruncated: boolean;
 }
 
 /** Root component id mandated by the A2UI protocol. */
@@ -91,7 +101,10 @@ export interface SurfaceComponentSubtree {
   readonly component: Record<string, unknown> | null;
   /** Unique reachable descendant component definitions in pre-order (excluding the target). */
   readonly descendants: ReadonlyArray<Record<string, unknown>>;
-  /** True if additional reachable descendants were omitted due to the context cap. */
+  /**
+   * True if additional reachable descendants may be omitted because the context
+   * cap or a catalog schema traversal limit was reached.
+   */
   readonly truncated: boolean;
 }
 
@@ -208,11 +221,27 @@ const MAX_SCHEMA_REF_LENGTH = 512;
 
 const EMPTY_SLOTS: readonly ReferenceSlot[] = [];
 
+interface ReferenceSlotsResult {
+  readonly slots: readonly ReferenceSlot[];
+  readonly truncated: boolean;
+}
+
+const FALLBACK_SLOTS_RESULT: ReferenceSlotsResult = {
+  slots: FALLBACK_SLOTS,
+  truncated: false,
+};
+
+const TRUNCATED_EMPTY_SLOTS_RESULT: ReferenceSlotsResult = {
+  slots: EMPTY_SLOTS,
+  truncated: true,
+};
+
 interface SchemaWalkState {
   readonly out: ReferenceSlot[];
   readonly seenSlots: Set<string>;
   readonly visitingSchemas: Set<Record<string, unknown>>;
   remaining: number;
+  truncated: boolean;
 }
 
 function hasSchemaStructure(schema: unknown): boolean {
@@ -222,30 +251,33 @@ function hasSchemaStructure(schema: unknown): boolean {
 
 /** Discovers the reference slots of each component type from the catalog. */
 class ReferenceSchema {
-  private readonly cache = new Map<string, readonly ReferenceSlot[]>();
+  private readonly cache = new Map<string, ReferenceSlotsResult>();
   private remainingCatalogVisits = MAX_CATALOG_SCHEMA_VISITS;
   private totalCatalogSlots = 0;
 
   constructor(private readonly catalog: Catalog | null) {}
 
-  slotsFor(type: string): readonly ReferenceSlot[] {
-    const components = this.catalog?.components;
-    const schema = components && Object.hasOwn(components, type) ? components[type] : undefined;
-    if (!hasSchemaStructure(schema)) return FALLBACK_SLOTS;
+  slotsFor(type: string): ReferenceSlotsResult {
     const cached = this.cache.get(type);
     if (cached) return cached;
+    const components = asRecord(this.catalog?.components);
+    const schema = components && Object.hasOwn(components, type) ? components[type] : undefined;
+    if (!hasSchemaStructure(schema)) return FALLBACK_SLOTS_RESULT;
     if (this.remainingCatalogVisits <= 0 || this.totalCatalogSlots >= MAX_CATALOG_REFERENCE_SLOTS) {
-      return EMPTY_SLOTS;
+      this.cache.set(type, TRUNCATED_EMPTY_SLOTS_RESULT);
+      return TRUNCATED_EMPTY_SLOTS_RESULT;
     }
     const state: SchemaWalkState = {
       out: [],
       seenSlots: new Set(),
       visitingSchemas: new Set(),
       remaining: MAX_SCHEMA_NODE_VISITS,
+      truncated: false,
     };
     this.walk(schema, [], 0, state, 0);
-    this.cache.set(type, state.out);
-    return state.out;
+    const result: ReferenceSlotsResult = {slots: state.out, truncated: state.truncated};
+    this.cache.set(type, result);
+    return result;
   }
 
   private canContinue(state: SchemaWalkState): boolean {
@@ -257,6 +289,17 @@ class ReferenceSchema {
     );
   }
 
+  private hasPendingChildren(s: Record<string, unknown>, ref: string | null): boolean {
+    return (
+      (ref !== null && this.hasLocalDefinition(ref)) ||
+      Object.hasOwn(s, 'allOf') ||
+      Object.hasOwn(s, 'anyOf') ||
+      Object.hasOwn(s, 'oneOf') ||
+      Object.hasOwn(s, 'properties') ||
+      Object.hasOwn(s, 'items')
+    );
+  }
+
   private walk(
     schema: unknown,
     path: readonly string[],
@@ -264,15 +307,23 @@ class ReferenceSchema {
     state: SchemaWalkState,
     depth: number,
   ): void {
-    if (depth > MAX_SCHEMA_WALK_DEPTH || !this.canContinue(state)) return;
+    if (depth > MAX_SCHEMA_WALK_DEPTH || !this.canContinue(state)) {
+      state.truncated = true;
+      return;
+    }
     state.remaining--;
     this.remainingCatalogVisits--;
-    if (pathLength > MAX_SCHEMA_PATH_LENGTH) return;
     const s = asRecord(schema);
     if (!s || state.visitingSchemas.has(s)) return;
-    const rawRef = s['$ref'];
-    const ref =
-      typeof rawRef === 'string' && rawRef.length <= MAX_SCHEMA_REF_LENGTH ? rawRef : null;
+    const rawRef = Object.hasOwn(s, '$ref') ? s['$ref'] : undefined;
+    let ref: string | null = null;
+    if (typeof rawRef === 'string') {
+      if (rawRef.length > MAX_SCHEMA_REF_LENGTH) {
+        state.truncated = true;
+      } else {
+        ref = rawRef;
+      }
+    }
     if (ref !== null) {
       const kind = referenceKindOf(ref);
       if (kind) {
@@ -287,7 +338,12 @@ class ReferenceSchema {
         return;
       }
     }
-    if (depth >= MAX_SCHEMA_WALK_DEPTH || !this.canContinue(state)) return;
+    if (depth >= MAX_SCHEMA_WALK_DEPTH || !this.canContinue(state)) {
+      if (this.hasPendingChildren(s, ref)) {
+        state.truncated = true;
+      }
+      return;
+    }
     state.visitingSchemas.add(s);
     try {
       if (ref !== null) {
@@ -297,60 +353,109 @@ class ReferenceSchema {
         }
       }
       for (const key of ['allOf', 'anyOf', 'oneOf']) {
-        if (!this.canContinue(state)) return;
+        if (!Object.hasOwn(s, key)) continue;
+        if (!this.canContinue(state)) {
+          state.truncated = true;
+          return;
+        }
         const variants = s[key];
         if (Array.isArray(variants)) {
-          for (const variant of variants) {
-            this.walk(variant, path, pathLength, state, depth + 1);
-            if (!this.canContinue(state)) return;
+          for (let i = 0; i < variants.length; i++) {
+            if (!this.canContinue(state)) {
+              state.truncated = true;
+              return;
+            }
+            this.walk(variants[i], path, pathLength, state, depth + 1);
           }
         }
       }
-      if (!this.canContinue(state)) return;
-      const properties = asRecord(s['properties']);
-      if (properties) {
-        for (const name in properties) {
-          if (!Object.hasOwn(properties, name)) continue;
-          if (!this.canContinue(state)) return;
-          const nextPathLength = path.length > 0 ? pathLength + 1 + name.length : name.length;
-          this.walk(properties[name], [...path, name], nextPathLength, state, depth + 1);
+      if (Object.hasOwn(s, 'properties')) {
+        if (!this.canContinue(state)) {
+          state.truncated = true;
+          return;
+        }
+        const properties = asRecord(s['properties']);
+        if (properties) {
+          for (const name in properties) {
+            if (!Object.hasOwn(properties, name)) continue;
+            if (!this.canContinue(state)) {
+              state.truncated = true;
+              return;
+            }
+            const nextPathLength = path.length > 0 ? pathLength + 1 + name.length : name.length;
+            if (nextPathLength > MAX_SCHEMA_PATH_LENGTH) {
+              state.remaining--;
+              this.remainingCatalogVisits--;
+              state.truncated = true;
+              continue;
+            }
+            this.walk(properties[name], [...path, name], nextPathLength, state, depth + 1);
+          }
         }
       }
-      if (!this.canContinue(state)) return;
-      const items = s['items'];
-      if (items !== undefined) {
+      if (Object.hasOwn(s, 'items')) {
+        if (!this.canContinue(state)) {
+          state.truncated = true;
+          return;
+        }
         const nextPathLength =
           path.length > 0 ? pathLength + 1 + ANY_INDEX.length : ANY_INDEX.length;
-        this.walk(items, [...path, ANY_INDEX], nextPathLength, state, depth + 1);
+        if (nextPathLength > MAX_SCHEMA_PATH_LENGTH) {
+          state.remaining--;
+          this.remainingCatalogVisits--;
+          state.truncated = true;
+        } else {
+          const items = s['items'];
+          if (items !== undefined) {
+            this.walk(items, [...path, ANY_INDEX], nextPathLength, state, depth + 1);
+          }
+        }
       }
     } finally {
       state.visitingSchemas.delete(s);
     }
   }
 
-  private resolveLocalDefinition(ref: string): unknown {
+  private localDefinitionEntry(
+    ref: string,
+  ): {readonly defs: Record<string, unknown>; readonly name: string} | null {
     if (ref.startsWith(LOCAL_DEFS_PREFIX)) {
       const name = ref.slice(LOCAL_DEFS_PREFIX.length);
-      const defs = this.catalog?.$defs;
-      return defs && Object.hasOwn(defs, name) ? defs[name] : undefined;
+      const defs = asRecord(this.catalog?.$defs);
+      return defs && Object.hasOwn(defs, name) ? {defs, name} : null;
     }
     if (ref.startsWith(LOCAL_DEFINITIONS_PREFIX)) {
       const name = ref.slice(LOCAL_DEFINITIONS_PREFIX.length);
       const definitions = asRecord(asRecord(this.catalog)?.['definitions']);
-      return definitions && Object.hasOwn(definitions, name) ? definitions[name] : undefined;
+      return definitions && Object.hasOwn(definitions, name) ? {defs: definitions, name} : null;
     }
-    return undefined;
+    return null;
+  }
+
+  private hasLocalDefinition(ref: string): boolean {
+    return this.localDefinitionEntry(ref) !== null;
+  }
+
+  private resolveLocalDefinition(ref: string): unknown {
+    const entry = this.localDefinitionEntry(ref);
+    return entry ? entry.defs[entry.name] : undefined;
   }
 }
 
+interface ComponentReferences {
+  readonly refs: Reference[];
+  readonly schemaTruncated: boolean;
+}
+
 /** Returns the references held by [component], in property order. */
-function referencesOf(component: ComponentRecord, schema: ReferenceSchema): Reference[] {
+function referencesOf(component: ComponentRecord, schema: ReferenceSchema): ComponentReferences {
   const type = typeof component['component'] === 'string' ? component['component'] : '';
+  const {slots, truncated} = schema.slotsFor(type);
   const refs: Reference[] = [];
-  for (const slot of schema.slotsFor(type)) {
+  for (const slot of slots) {
     collect(component, slot.path, 0, '', slot.kind, refs);
   }
-  return refs;
+  return {refs, schemaTruncated: truncated};
 }
 
 function collect(
@@ -435,8 +540,12 @@ function buildSurfaceTree(
   const {components} = state;
   const references = new Map<string, Reference[]>();
   const referenceCounts = new Map<string, number>();
+  let schemaTruncated = false;
   for (const [id, component] of components) {
-    const refs = referencesOf(component, schema);
+    const {refs, schemaTruncated: componentSchemaTruncated} = referencesOf(component, schema);
+    if (componentSchemaTruncated) {
+      schemaTruncated = true;
+    }
     references.set(id, refs);
     for (const ref of refs) {
       referenceCounts.set(ref.id, (referenceCounts.get(ref.id) ?? 0) + 1);
@@ -445,7 +554,7 @@ function buildSurfaceTree(
 
   const visited = new Set<string>();
   let nodeCount = 0;
-  let truncated = false;
+  let nodeTruncated = false;
 
   const expand = (
     id: string,
@@ -471,7 +580,7 @@ function buildSurfaceTree(
     const children: ComponentTreeNode[] = [];
     for (const [i, ref] of (references.get(id) ?? []).entries()) {
       if (nodeCount >= MAX_NODES) {
-        truncated = true;
+        nodeTruncated = true;
         break;
       }
       children.push(expand(ref.id, ref.via, ref.template, `${key}/${i}:${ref.id}`, nextAncestors));
@@ -498,7 +607,7 @@ function buildSurfaceTree(
   for (const id of orderedStarts) {
     if (visited.has(id)) continue;
     if (nodeCount >= MAX_NODES) {
-      truncated = true;
+      nodeTruncated = true;
       break;
     }
     unreachable.push(expand(id, null, null, `${surfaceId}/~${id}`, new Set()));
@@ -509,7 +618,9 @@ function buildSurfaceTree(
     root,
     unreachable,
     componentCount: components.size,
-    truncated,
+    truncated: nodeTruncated || schemaTruncated,
+    nodeTruncated,
+    schemaTruncated,
   };
 }
 
@@ -558,26 +669,31 @@ export function createSurfaceComponentIndex(
 
       const visited = new Set<string>([componentId]);
       const descendants: Array<Record<string, unknown>> = [];
-      let truncated = false;
+      let descendantLimitHit = false;
+      let schemaTruncated = false;
 
       const walk = (current: ComponentRecord) => {
-        for (const ref of referencesOf(current, schema)) {
+        const {refs, schemaTruncated: currentSchemaTruncated} = referencesOf(current, schema);
+        if (currentSchemaTruncated) {
+          schemaTruncated = true;
+        }
+        for (const ref of refs) {
           if (visited.has(ref.id)) continue;
           visited.add(ref.id);
           const child = state.components.get(ref.id);
           if (!child) continue;
           if (descendants.length >= MAX_SUBTREE_DESCENDANTS) {
-            truncated = true;
+            descendantLimitHit = true;
             return;
           }
           descendants.push(child);
           walk(child);
-          if (truncated) return;
+          if (descendantLimitHit) return;
         }
       };
 
       walk(component);
-      return {component, descendants, truncated};
+      return {component, descendants, truncated: descendantLimitHit || schemaTruncated};
     },
   };
 }

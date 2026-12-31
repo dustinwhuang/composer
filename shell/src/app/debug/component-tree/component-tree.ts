@@ -42,7 +42,9 @@ import {StateSync} from '../../chat/state-sync/state-sync';
 import {ComposerPanelId, OpenPanelEvent} from '../../shell/composer-workspace/composer-panel-id';
 import {HostCommunication} from '../../shell/host-communication/host-communication';
 import {CatalogManagement} from '../../storage/catalog-management/catalog-management';
+import {Catalog} from '../../storage/models/catalog-storage.model';
 import {JsonParseResult, formatJson, tryParseJsonArray} from '../../utils/json';
+import {ErrorLogger} from '../error-logger.service';
 import {
   ComponentCommentDialog,
   ComponentCommentDialogAction,
@@ -123,6 +125,10 @@ export class ComponentTree {
   private readonly dialog = inject(MatDialog);
   private readonly chatState = inject(ChatState);
   private readonly componentComments = inject(ComponentComments);
+  private readonly logger = inject(ErrorLogger).withTag('[ComponentTree]');
+  private readonly activeCatalog = computed<Catalog | null>(
+    () => this.catalogManagement.mergedActiveCatalog() ?? this.catalogManagement.activeCatalog(),
+  );
   private readonly parsedDraft = computed<JsonParseResult<unknown[]>>(() => {
     const draft = this.stateSync.activeDraft();
     return draft.trim() ? tryParseJsonArray(draft) : {success: true, data: []};
@@ -179,9 +185,17 @@ export class ComponentTree {
   protected readonly trees = computed<SurfaceComponentTree[]>(() => {
     const result = this.parsedDraft();
     if (!result.success) return [];
-    const catalog =
-      this.catalogManagement.mergedActiveCatalog() ?? this.catalogManagement.activeCatalog();
-    return buildComponentTrees(result.data, catalog);
+    return buildComponentTrees(result.data, this.activeCatalog());
+  });
+
+  protected readonly truncatedTooltipBySurface = computed<ReadonlyMap<string, string>>(() => {
+    const tooltips = new Map<string, string>();
+    for (const tree of this.trees()) {
+      if (tree.truncated) {
+        tooltips.set(tree.surfaceId, formatTruncatedTooltip(tree));
+      }
+    }
+    return tooltips;
   });
 
   protected readonly rowMetaBySurface = computed<
@@ -243,6 +257,7 @@ export class ComponentTree {
 
   private lastSentHighlight: {session: number; key: string} | null = null;
   private lastPointer: {readonly x: number; readonly y: number} | null = null;
+  private readonly warnedTruncatedCatalogs = new WeakSet<Catalog>();
   private pendingFocusRenderRef: AfterRenderRef | null = null;
   private pendingFocusFrameId: number | null = null;
   private activeCommentDialogRef: MatDialogRef<
@@ -270,6 +285,22 @@ export class ComponentTree {
       };
       this.document.addEventListener('keydown', onKeyDown);
       onCleanup(() => this.document.removeEventListener('keydown', onKeyDown));
+    });
+
+    effect(() => {
+      const catalog = this.activeCatalog();
+      const hasSchemaTruncation = this.trees().some(tree => tree.schemaTruncated);
+      if (!catalog || !hasSchemaTruncation || this.warnedTruncatedCatalogs.has(catalog)) {
+        return;
+      }
+      this.warnedTruncatedCatalogs.add(catalog);
+      const catalogLabel = formatCatalogWarningLabel(catalog);
+      untracked(() => {
+        this.logger.warn(
+          `Catalog schema traversal for ${catalogLabel} reached safety limits; ` +
+            'some child references may be omitted and appear unreachable in the component tree.',
+        );
+      });
     });
 
     effect(() => {
@@ -632,6 +663,56 @@ export class ComponentTree {
 interface NodeRowMeta {
   readonly hasComment: boolean;
   readonly tooltip: string;
+}
+
+function sanitizeCatalogId(raw: unknown): string {
+  if (typeof raw !== 'string') {
+    return '';
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  // Slice 400 UTF-16 code units first so we always cover the first 200 Unicode
+  // code points without allocating across arbitrarily large strings or splitting
+  // a surrogate pair at index 200.
+  const codePoints = Array.from(trimmed.slice(0, 400)).slice(0, 200);
+  return codePoints
+    .map(ch => {
+      const code = ch.codePointAt(0) ?? 0;
+      return code < 0x20 || (code >= 0x7f && code <= 0x9f) ? ' ' : ch;
+    })
+    .join('')
+    .replace(/\p{Cf}/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatCatalogWarningLabel(catalog: Catalog): string {
+  const rawCatalogId: unknown = Object.hasOwn(catalog, 'catalogId') ? catalog.catalogId : undefined;
+  const sanitizedCatalogId = sanitizeCatalogId(rawCatalogId);
+  if (sanitizedCatalogId) {
+    return JSON.stringify(sanitizedCatalogId);
+  }
+  const rawDollarId: unknown = Object.hasOwn(catalog, '$id') ? catalog.$id : undefined;
+  const sanitizedDollarId = sanitizeCatalogId(rawDollarId);
+  return sanitizedDollarId ? JSON.stringify(sanitizedDollarId) : 'the active catalog';
+}
+
+function formatTruncatedTooltip(tree: SurfaceComponentTree): string {
+  if (tree.schemaTruncated && tree.nodeTruncated) {
+    return (
+      'Catalog schema traversal hit safety limits and tree expansion exceeded the display ' +
+      'node limit; some child references may be omitted and appear unreachable.'
+    );
+  }
+  if (tree.schemaTruncated) {
+    return (
+      'Catalog schema traversal hit safety limits; some child references may be omitted ' +
+      'and appear unreachable.'
+    );
+  }
+  return 'Tree expansion stopped early because the tree exceeded the display node limit.';
 }
 
 function formatNodeTooltip(node: ComponentTreeNode, commentText: string | null): string {

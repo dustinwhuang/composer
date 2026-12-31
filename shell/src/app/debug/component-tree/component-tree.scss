@@ -168,11 +168,16 @@ code {
 }
 
 .badge {
+  display: inline-flex;
+  align-items: center;
   padding: 0 6px;
+  border: 0;
   border-radius: 8px;
   background: var(--mat-sys-secondary-container);
   color: var(--mat-sys-on-secondary-container);
+  font-family: inherit;
   font-size: 11px;
+  font-weight: inherit;
   line-height: 16px;
 
   &.error {
@@ -183,6 +188,17 @@ code {
   &.warn {
     background: var(--mat-sys-tertiary-container);
     color: var(--mat-sys-on-tertiary-container);
+  }
+}
+
+.surface-header .badge.warn {
+  margin-inline-start: 6px;
+  vertical-align: middle;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--mat-sys-primary);
+    outline-offset: 2px;
   }
 }
 

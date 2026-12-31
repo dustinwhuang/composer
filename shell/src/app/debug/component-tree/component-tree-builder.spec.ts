@@ -467,6 +467,8 @@ describe('buildComponentTrees', () => {
     const [tree] = buildComponentTrees(messages, CATALOG);
 
     expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(false);
     expect(tree.unreachable).toEqual([]);
   });
 
@@ -546,6 +548,9 @@ describe('buildComponentTrees', () => {
     expect(leafVisits).toBeLessThanOrEqual(50_000);
     expect(walkedDagTypes).toBeGreaterThan(0);
     expect(walkedDagTypes).toBeLessThan(20);
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(true);
     expect(outline(tree.root)).toEqual(['Diamond#root', '  child:Text#title']);
   });
 
@@ -589,6 +594,9 @@ describe('buildComponentTrees', () => {
 
     expect(trailingReads).toBe(0);
     expect(itemsReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(true);
     expect(outline(tree.root)).toEqual(['Wide#root', '  child:Text#title']);
   });
 
@@ -657,6 +665,9 @@ describe('buildComponentTrees', () => {
       '      child:Text#kept',
       '  extra:Text#extraText',
     ]);
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(true);
     expect(tree.unreachable.map(n => n.id)).toEqual([
       'capped',
       'skipped',
@@ -665,7 +676,7 @@ describe('buildComponentTrees', () => {
     ]);
   });
 
-  it('caps total cached reference slots across a catalog and skips walking subsequent types', () => {
+  const createCatalogSlotCapFixture = () => {
     // 8 * 255 = 2,040 slots leaves 8 slots before the 2,048 catalog cap so Boundary crosses it mid-walk.
     const slotsPerWideType = 255;
     const wideTypeCount = 8;
@@ -679,16 +690,24 @@ describe('buildComponentTrees', () => {
     }
 
     let afterCapReads = 0;
+    let afterCapLookupReads = 0;
+    const afterCapSchema: Record<string, unknown> = {
+      get properties() {
+        afterCapReads++;
+        return {child: {$ref: `${COMMON}/ComponentId`}};
+      },
+    };
     const components: Record<string, Record<string, unknown>> = {
       Boundary: {properties: boundaryProperties},
-      AfterCap: {
-        get properties() {
-          afterCapReads++;
-          return {child: {$ref: `${COMMON}/ComponentId`}};
-        },
-      },
       Text: {properties: {text: {type: 'string'}}},
     };
+    Object.defineProperty(components, 'AfterCap', {
+      enumerable: true,
+      get() {
+        afterCapLookupReads++;
+        return afterCapSchema;
+      },
+    });
     const surfaceComponents: Array<Record<string, unknown>> = [];
     for (let i = 0; i < wideTypeCount; i++) {
       const typeName = `Wide${i}`;
@@ -707,11 +726,82 @@ describe('buildComponentTrees', () => {
       components,
     };
 
-    const [tree] = buildComponentTrees(surface(surfaceComponents), catalog);
+    return {
+      catalog,
+      initialMessages: surface(surfaceComponents),
+      getAfterCapReads: () => afterCapReads,
+      getAfterCapLookupReads: () => afterCapLookupReads,
+    };
+  };
 
-    expect(afterCapReads).toBe(0);
+  it('caps total cached reference slots across a catalog and skips walking subsequent types', () => {
+    const fixture = createCatalogSlotCapFixture();
+
+    const [tree] = buildComponentTrees(fixture.initialMessages, fixture.catalog);
+
+    expect(fixture.getAfterCapReads()).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(true);
     expect(outline(tree.root)).toEqual(['Boundary#root', '  b0:Text#kept']);
     expect(tree.unreachable.map(n => n.id)).toContain('omitted');
+  });
+
+  it('keeps reporting schemaTruncated on subsequent builds that reuse a truncated cached type', () => {
+    const fixture = createCatalogSlotCapFixture();
+    buildComponentTrees(fixture.initialMessages, fixture.catalog);
+
+    // Use already-walked Wide1 as leaf so unwalked Text does not mask Boundary's cached flag.
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'Boundary', b0: 'leaf'},
+        {id: 'leaf', component: 'Wide1'},
+      ]),
+      fixture.catalog,
+    );
+
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(true);
+  });
+
+  it('caches post-cap catalog types after their first lookup on subsequent builds', () => {
+    const fixture = createCatalogSlotCapFixture();
+    buildComponentTrees(fixture.initialMessages, fixture.catalog);
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'AfterCap', child: 'leaf'},
+        {id: 'secondAfter', component: 'AfterCap', child: 'leaf'},
+        {id: 'leaf', component: 'Wide1'},
+      ]),
+      fixture.catalog,
+    );
+
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(true);
+    expect(tree.unreachable.map(n => n.id)).toEqual(['secondAfter', 'leaf']);
+    expect(fixture.getAfterCapLookupReads()).toBe(1);
+    expect(fixture.getAfterCapReads()).toBe(0);
+  });
+
+  it('leaves subsequent surfaces unflagged when they only use fully walked cached types', () => {
+    const fixture = createCatalogSlotCapFixture();
+    buildComponentTrees(fixture.initialMessages, fixture.catalog);
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'Wide0', p0: 'leaf'},
+        {id: 'leaf', component: 'Wide1'},
+      ]),
+      fixture.catalog,
+    );
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+    expect(tree.unreachable).toEqual([]);
   });
 
   it('bounds schema traversal on cyclic and deeply nested inline schemas without stack overflow', () => {
@@ -766,6 +856,9 @@ describe('buildComponentTrees', () => {
 
     expect(cyclicVisits).toBe(1);
     expect(deepLeafVisits).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(true);
     expect(outline(tree.root)).toEqual([
       'Cyclic#root',
       '  child:Deep#deep',
@@ -773,6 +866,540 @@ describe('buildComponentTrees', () => {
       '      first.child:Text#a',
       '      second.child:Text#b',
     ]);
+  });
+
+  it('does not mark schemaTruncated when breaking cyclic inline schemas or traversing shared subschemas', () => {
+    const cyclicSchema: Record<string, unknown> = {};
+    cyclicSchema['properties'] = {
+      left: cyclicSchema,
+      right: cyclicSchema,
+      child: {$ref: `${COMMON}/ComponentId`},
+    };
+    const sharedBox: Record<string, unknown> = {
+      properties: {
+        child: {$ref: `${COMMON}/ComponentId`},
+      },
+    };
+    const catalog: Catalog = {
+      catalogId: 'cyclic-and-shared',
+      components: {
+        Cyclic: cyclicSchema,
+        Shared: {properties: {first: sharedBox, second: sharedBox}},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    const messages = surface([
+      {id: 'root', component: 'Cyclic', child: 'shared'},
+      {id: 'shared', component: 'Shared', first: {child: 'a'}, second: {child: 'b'}},
+      {id: 'a', component: 'Text'},
+      {id: 'b', component: 'Text'},
+    ]);
+
+    const [tree] = buildComponentTrees(messages, catalog);
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+  });
+
+  it('does not mark schemaTruncated when a component hits the exact per-type slot cap without skipped properties', () => {
+    const exactProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 256; i++) {
+      exactProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const catalog: Catalog = {
+      catalogId: 'exact-slot-cap',
+      components: {
+        ExactSlots: {properties: exactProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'ExactSlots', p0: 'first', p255: 'last'},
+        {id: 'first', component: 'Text'},
+        {id: 'last', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.nodeTruncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+    expect(tree.unreachable).toEqual([]);
+    expect(outline(tree.root)).toEqual(['ExactSlots#root', '  p0:Text#first', '  p255:Text#last']);
+  });
+
+  it('does not mark schemaTruncated at the exact 2,048 catalog slot cap', () => {
+    const exactProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 256; i++) {
+      exactProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const components: Record<string, Record<string, unknown>> = {};
+    const surfaceComponents: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < 8; i++) {
+      const typeName = `Wide${i}`;
+      components[typeName] = {properties: exactProperties};
+      surfaceComponents.push({id: i === 0 ? 'root' : `w${i}`, component: typeName});
+    }
+    // 8 * 256 = 2,048 exact catalog-wide reference slots with no unwalked trailing types.
+    const exactCatalog: Catalog = {
+      catalogId: 'exact-catalog-slot-cap',
+      components,
+    };
+
+    const [tree] = buildComponentTrees(surface(surfaceComponents), exactCatalog);
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+  });
+
+  it('does not mark schemaTruncated when breaking cyclic local $defs references', () => {
+    const cyclicDefsCatalog: Catalog = {
+      catalogId: 'cyclic-local-defs',
+      components: {
+        Node: {$ref: '#/$defs/NodeSchema'},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+      $defs: {
+        NodeSchema: {
+          properties: {
+            nested: {$ref: '#/$defs/NodeSchema'},
+            child: {$ref: `${COMMON}/ComponentId`},
+          },
+        },
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'Node', child: 'leaf'},
+        {id: 'leaf', component: 'Text'},
+      ]),
+      cyclicDefsCatalog,
+    );
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+    expect(outline(tree.root)).toEqual(['Node#root', '  child:Text#leaf']);
+  });
+
+  it('does not mark schemaTruncated at the exact 512-character property path boundary', () => {
+    const exactKey = 'k'.repeat(512);
+    const catalog: Catalog = {
+      catalogId: 'exact-property-path',
+      components: {
+        ExactPath: {properties: {[exactKey]: {$ref: `${COMMON}/ComponentId`}}},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'ExactPath', [exactKey]: 'leaf'},
+        {id: 'leaf', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+    expect(tree.unreachable).toEqual([]);
+  });
+
+  it('does not mark schemaTruncated at the exact 512-character items path boundary', () => {
+    const exactItemsKey = 'p'.repeat(510);
+    const catalog: Catalog = {
+      catalogId: 'exact-items-path',
+      components: {
+        ExactItems: {
+          properties: {[exactItemsKey]: {items: {$ref: `${COMMON}/ComponentId`}}},
+        },
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'ExactItems', [exactItemsKey]: ['leaf']},
+        {id: 'leaf', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+    expect(tree.unreachable).toEqual([]);
+  });
+
+  it('marks schemaTruncated for oversized property paths without reading the oversized getter', () => {
+    const oversizedKey = 'k'.repeat(513);
+    let overPathGetterReads = 0;
+    const overPathProperties: Record<string, unknown> = {};
+    Object.defineProperty(overPathProperties, oversizedKey, {
+      enumerable: true,
+      get() {
+        overPathGetterReads++;
+        return {$ref: `${COMMON}/ComponentId`};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'oversized-property-path',
+      components: {
+        OverPath: {properties: overPathProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'OverPath', [oversizedKey]: 'leaf'},
+        {id: 'leaf', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(overPathGetterReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+    expect(tree.unreachable.map(n => n.id)).toEqual(['leaf']);
+  });
+
+  it('marks schemaTruncated for oversized items paths without reading the items getter', () => {
+    let overItemsGetterReads = 0;
+    const overItemsContainer: Record<string, unknown> = {};
+    Object.defineProperty(overItemsContainer, 'items', {
+      enumerable: true,
+      get() {
+        overItemsGetterReads++;
+        return {$ref: `${COMMON}/ComponentId`};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'oversized-items-path',
+      components: {
+        OverItems: {properties: {['p'.repeat(511)]: overItemsContainer}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(surface([{id: 'root', component: 'OverItems'}]), catalog);
+
+    expect(overItemsGetterReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+  });
+
+  it('consumes visit budget for oversized property keys so large key maps stop at MAX_SCHEMA_NODE_VISITS', () => {
+    let trailingAfterOversizedReads = 0;
+    const manyOversizedProps: Record<string, unknown> = {};
+    const keyPrefix = 'k'.repeat(505);
+    for (let i = 0; i < 10_500; i++) {
+      manyOversizedProps[`${keyPrefix}_${i}`] = {type: 'string'};
+    }
+    Object.defineProperty(manyOversizedProps, 'trailing', {
+      enumerable: true,
+      get() {
+        trailingAfterOversizedReads++;
+        return {$ref: `${COMMON}/ComponentId`};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'many-oversized-keys',
+      components: {
+        WideOversized: {properties: manyOversizedProps},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([{id: 'root', component: 'WideOversized'}]),
+      catalog,
+    );
+
+    expect(trailingAfterOversizedReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+  });
+
+  it('does not mark schemaTruncated at the exact 512-character $ref boundary', () => {
+    const exactDefName = 'd'.repeat(504);
+    const catalog: Catalog = {
+      catalogId: 'exact-ref-length',
+      components: {
+        ExactRef: {$ref: `#/$defs/${exactDefName}`},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+      $defs: {
+        [exactDefName]: {properties: {child: {$ref: `${COMMON}/ComponentId`}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'ExactRef', child: 'leaf'},
+        {id: 'leaf', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+    expect(tree.unreachable).toEqual([]);
+  });
+
+  it('marks schemaTruncated when a $ref exceeds the 512-character length limit', () => {
+    // 501 + '/ComponentId'.length (12) = 513 characters (exact MAX_SCHEMA_REF_LENGTH + 1 boundary).
+    const oversizedRef = `${'x'.repeat(501)}/ComponentId`;
+    const catalog: Catalog = {
+      catalogId: 'oversized-ref-length',
+      components: {
+        OverRef: {properties: {child: {$ref: oversizedRef}}},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'OverRef', child: 'leaf'},
+        {id: 'leaf', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+    expect(tree.unreachable.map(n => n.id)).toEqual(['leaf']);
+  });
+
+  it('does not mark schemaTruncated when allOf variants hit the exact 256-slot cap', () => {
+    const exactVariants = Array.from({length: 256}, (_, i) => ({
+      properties: {[`p${i}`]: {$ref: `${COMMON}/ComponentId`}},
+    }));
+    const catalog: Catalog = {
+      catalogId: 'exact-allof-cap',
+      components: {
+        ExactAllOf: {allOf: exactVariants},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'ExactAllOf', p0: 'first', p255: 'last'},
+        {id: 'first', component: 'Text'},
+        {id: 'last', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+    expect(tree.unreachable).toEqual([]);
+  });
+
+  it('bounds allOf variants past the 256-slot cap without reading trailing variant getters', () => {
+    let trailingVariantReads = 0;
+    const cappedVariants: unknown[] = Array.from({length: 256}, (_, i) => ({
+      properties: {[`p${i}`]: {$ref: `${COMMON}/ComponentId`}},
+    }));
+    Object.defineProperty(cappedVariants, 256, {
+      enumerable: true,
+      get() {
+        trailingVariantReads++;
+        return {properties: {extra: {$ref: `${COMMON}/ComponentId`}}};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'capped-allof-variants',
+      components: {
+        CappedAllOf: {allOf: cappedVariants},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'CappedAllOf', p0: 'first', extra: 'skipped'},
+        {id: 'first', component: 'Text'},
+        {id: 'skipped', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(trailingVariantReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+    expect(tree.unreachable.map(n => n.id)).toEqual(['skipped']);
+  });
+
+  it('marks schemaTruncated without reading sibling properties getter after allOf hits the slot cap', () => {
+    const exactVariants = Array.from({length: 256}, (_, i) => ({
+      properties: {[`p${i}`]: {$ref: `${COMMON}/ComponentId`}},
+    }));
+    let propertiesGetterReads = 0;
+    const allOfThenProps: Record<string, unknown> = {allOf: exactVariants};
+    Object.defineProperty(allOfThenProps, 'properties', {
+      enumerable: true,
+      get() {
+        propertiesGetterReads++;
+        return {extra: {$ref: `${COMMON}/ComponentId`}};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'allof-then-properties-cap',
+      components: {
+        AllOfThenProps: allOfThenProps,
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([{id: 'root', component: 'AllOfThenProps'}]),
+      catalog,
+    );
+
+    expect(propertiesGetterReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+  });
+
+  it('marks schemaTruncated without reading sibling items getter after properties hits the slot cap', () => {
+    const exactProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 256; i++) {
+      exactProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    let itemsGetterReads = 0;
+    const propsThenItems: Record<string, unknown> = {properties: exactProperties};
+    Object.defineProperty(propsThenItems, 'items', {
+      enumerable: true,
+      get() {
+        itemsGetterReads++;
+        return {$ref: `${COMMON}/ComponentId`};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'properties-then-items-cap',
+      components: {
+        PropsThenItems: propsThenItems,
+      },
+    };
+
+    const [tree] = buildComponentTrees(
+      surface([{id: 'root', component: 'PropsThenItems'}]),
+      catalog,
+    );
+
+    expect(itemsGetterReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+  });
+
+  const wrapSchemaDepth = (
+    leaf: Record<string, unknown>,
+    levels: number,
+  ): Record<string, unknown> => {
+    let current = leaf;
+    for (let i = 0; i < levels; i++) {
+      current = {properties: {n: current}};
+    }
+    return current;
+  };
+
+  it('does not mark schemaTruncated for a leaf schema at depth 64', () => {
+    const catalog: Catalog = {
+      catalogId: 'depth-64-leaf',
+      components: {
+        Depth64Leaf: wrapSchemaDepth({type: 'string'}, 64),
+      },
+    };
+
+    const [tree] = buildComponentTrees(surface([{id: 'root', component: 'Depth64Leaf'}]), catalog);
+
+    expect(tree.truncated).toBe(false);
+    expect(tree.schemaTruncated).toBe(false);
+  });
+
+  it('marks schemaTruncated for a schema with pending properties at depth 64 without reading the getter', () => {
+    let propsGetterReads = 0;
+    const depth64WithProps: Record<string, unknown> = {};
+    Object.defineProperty(depth64WithProps, 'properties', {
+      enumerable: true,
+      get() {
+        propsGetterReads++;
+        return {child: {$ref: `${COMMON}/ComponentId`}};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'depth-64-props',
+      components: {
+        Depth64Props: wrapSchemaDepth(depth64WithProps, 64),
+      },
+    };
+
+    const [tree] = buildComponentTrees(surface([{id: 'root', component: 'Depth64Props'}]), catalog);
+
+    expect(propsGetterReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+  });
+
+  it('marks schemaTruncated for a schema with a local $ref at depth 64 without reading the definition getter', () => {
+    let defGetterReads = 0;
+    const defs: Record<string, Record<string, unknown>> = {};
+    Object.defineProperty(defs, 'DeepDef', {
+      enumerable: true,
+      get() {
+        defGetterReads++;
+        return {properties: {child: {$ref: `${COMMON}/ComponentId`}}};
+      },
+    });
+    const catalog: Catalog = {
+      catalogId: 'depth-64-ref',
+      components: {
+        Depth64Ref: wrapSchemaDepth({$ref: '#/$defs/DeepDef'}, 64),
+      },
+      $defs: defs,
+    };
+
+    const [tree] = buildComponentTrees(surface([{id: 'root', component: 'Depth64Ref'}]), catalog);
+
+    expect(defGetterReads).toBe(0);
+    expect(tree.truncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
+  });
+
+  it('reports both nodeTruncated and schemaTruncated when a surface hits both limits', () => {
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const catalog: Catalog = {
+      catalogId: 'both-limits',
+      components: {
+        Column: {properties: {children: {$ref: `${COMMON}/ChildList`}}},
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    const levels = Array.from({length: 12}, (_, index) => ({
+      id: `n${index}`,
+      component: 'Column',
+      children: [`n${index + 1}`, `n${index + 1}`],
+    }));
+
+    const [tree] = buildComponentTrees(
+      surface([
+        {id: 'root', component: 'Column', children: ['n0', 'n0', 'many']},
+        ...levels,
+        {id: 'n12', component: 'Text'},
+        {id: 'many', component: 'ManySlots', p299: 'hidden'},
+        {id: 'hidden', component: 'Text'},
+      ]),
+      catalog,
+    );
+
+    expect(tree.truncated).toBe(true);
+    expect(tree.nodeTruncated).toBe(true);
+    expect(tree.schemaTruncated).toBe(true);
   });
 });
 
@@ -1116,5 +1743,73 @@ describe('createSurfaceComponentIndex', () => {
       descendants: [],
       truncated: false,
     });
+  });
+
+  it('marks subtree truncated when schema limits truncate slot discovery without aborting known siblings', () => {
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const catalog: Catalog = {
+      catalogId: 'subtree-schema-cap',
+      components: {
+        Column: {properties: {children: {$ref: `${COMMON}/ChildList`}}},
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    const messages = surface([
+      {id: 'root', component: 'Column', children: ['many', 'sibling']},
+      {id: 'many', component: 'ManySlots', p0: 'knownChild', p299: 'omittedChild'},
+      {id: 'knownChild', component: 'Text'},
+      {id: 'omittedChild', component: 'Text'},
+      {id: 'sibling', component: 'Text'},
+    ]);
+
+    const subtree = createSurfaceComponentIndex(messages, catalog).getSubtree('s', 'root');
+
+    expect(subtree.truncated).toBe(true);
+    expect(subtree.descendants.map(component => component['id'])).toEqual([
+      'many',
+      'knownChild',
+      'sibling',
+    ]);
+  });
+
+  it('marks subtree truncated with empty descendants when catalog slot cap skips the target type', () => {
+    const wideProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 256; i++) {
+      wideProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const components: Record<string, Record<string, unknown>> = {
+      AfterCap: {properties: {child: {$ref: `${COMMON}/ComponentId`}}},
+      Text: {properties: {text: {type: 'string'}}},
+    };
+    const surfaceComponents: Array<Record<string, unknown>> = [];
+    for (let i = 0; i < 8; i++) {
+      const typeName = `Wide${i}`;
+      components[typeName] = {properties: wideProperties};
+      surfaceComponents.push({id: `w${i}`, component: typeName});
+    }
+    surfaceComponents.push(
+      {id: 'target', component: 'AfterCap', child: 'hidden'},
+      {id: 'hidden', component: 'Text'},
+    );
+    const catalog: Catalog = {
+      catalogId: 'subtree-catalog-cap',
+      components,
+    };
+    const messages = surface(surfaceComponents);
+    // Exhaust the 2,048-slot catalog cap across Wide0..Wide7 first.
+    const index = createSurfaceComponentIndex(messages, catalog);
+    for (let i = 0; i < 8; i++) {
+      index.getSubtree('s', `w${i}`);
+    }
+
+    const subtree = index.getSubtree('s', 'target');
+
+    expect(subtree.component?.['id']).toBe('target');
+    expect(subtree.descendants).toEqual([]);
+    expect(subtree.truncated).toBe(true);
   });
 });

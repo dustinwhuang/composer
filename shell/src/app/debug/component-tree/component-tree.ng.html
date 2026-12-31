@@ -27,7 +27,17 @@
         Surface <code>{{ tree.surfaceId }}</code>
         <span class="muted">· {{ tree.componentCount }} components</span>
         @if (tree.truncated) {
-          <span class="badge warn">truncated</span>
+          <button
+            type="button"
+            class="badge warn"
+            #truncatedTooltip="matTooltip"
+            [matTooltip]="truncatedTooltipBySurface().get(tree.surfaceId) ?? ''"
+            matTooltipPosition="above"
+            matTooltipClass="component-tree-tooltip"
+            (click)="truncatedTooltip.show()"
+          >
+            truncated
+          </button>
         }
       </div>
 

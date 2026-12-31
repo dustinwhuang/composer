@@ -57,8 +57,11 @@ export class ComponentTreeHarness extends ComponentHarness {
 
   private readonly getMessageElements = this.locatorForAll('.tree-message');
   private readonly getErrorMessageElement = this.locatorForOptional('.tree-message.error');
-  private readonly getTruncatedBadgeElement = this.locatorForOptional(
-    '.surface-header .badge.warn',
+  private readonly getTruncatedBadgeElements = this.locatorForAll(
+    '.surface-header button.badge.warn',
+  );
+  private readonly getTruncatedBadgeTooltips = this.locatorForAll(
+    MatTooltipHarness.with({selector: '.surface-header button.badge.warn'}),
   );
   private readonly getUnreachableHeaderElement = this.locatorForOptional('.unreachable-header');
   private readonly getTreeHarnesses = this.locatorForAll(ComponentTreeSectionHarness);
@@ -87,7 +90,75 @@ export class ComponentTreeHarness extends ComponentHarness {
    * Checks whether the surface header displays the truncation warning badge.
    */
   async hasTruncatedBadge(): Promise<boolean> {
-    return (await this.getTruncatedBadgeElement()) !== null;
+    return (await this.getTruncatedBadgeElements()).length > 0;
+  }
+
+  /**
+   * Clicks the surface header's truncation warning badge button at `occurrence`.
+   */
+  async clickTruncatedBadge(occurrence = 0): Promise<void> {
+    const badges = await this.getTruncatedBadgeElements();
+    const badge = badges[occurrence];
+    if (!badge) {
+      throw new Error(`Truncated badge (occurrence ${occurrence}) not found.`);
+    }
+    await badge.click();
+  }
+
+  /**
+   * Opens the tooltip on the surface header's truncation warning badge at `occurrence`.
+   */
+  async showTruncatedBadgeTooltip(occurrence = 0): Promise<void> {
+    const tooltips = await this.getTruncatedBadgeTooltips();
+    const tooltip = tooltips[occurrence];
+    if (!tooltip) {
+      throw new Error(`Truncated badge tooltip (occurrence ${occurrence}) not found.`);
+    }
+    await tooltip.show();
+  }
+
+  /**
+   * Hides the tooltip on the surface header's truncation warning badge at `occurrence`.
+   */
+  async hideTruncatedBadgeTooltip(occurrence = 0): Promise<void> {
+    const tooltips = await this.getTruncatedBadgeTooltips();
+    const tooltip = tooltips[occurrence];
+    if (!tooltip) {
+      throw new Error(`Truncated badge tooltip (occurrence ${occurrence}) not found.`);
+    }
+    await tooltip.hide();
+  }
+
+  /**
+   * Returns whether the tooltip for the surface header's truncation warning badge at `occurrence`
+   * is currently open.
+   */
+  async isTruncatedBadgeTooltipOpen(occurrence = 0): Promise<boolean> {
+    const tooltips = await this.getTruncatedBadgeTooltips();
+    const tooltip = tooltips[occurrence];
+    if (!tooltip) {
+      return false;
+    }
+    return tooltip.isOpen();
+  }
+
+  /**
+   * Shows, reads, and hides the tooltip text for the surface header's truncation warning badge
+   * at `occurrence`, or returns null when no matching truncation badge is rendered.
+   */
+  async getTruncatedBadgeTooltipText(occurrence = 0): Promise<string | null> {
+    const tooltips = await this.getTruncatedBadgeTooltips();
+    const tooltip = tooltips[occurrence];
+    if (!tooltip) {
+      return null;
+    }
+    if (await tooltip.isDisabled()) {
+      return '';
+    }
+    await tooltip.show();
+    const text = await tooltip.getTooltipText();
+    await tooltip.hide();
+    return text;
   }
 
   /**

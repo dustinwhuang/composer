@@ -205,7 +205,7 @@ export function formatComponentCommentsPrompt({
     remainingContextChars -= componentLine.length + 1;
     emittedComponentKeys.add(targetKey);
 
-    if (subtree.descendants.length === 0) {
+    if (subtree.descendants.length === 0 && !subtree.truncated) {
       continue;
     }
 
@@ -241,14 +241,28 @@ export function formatComponentCommentsPrompt({
     }
     if (descendantLines.length > 0) {
       remainingContextChars = Math.max(0, descendantBudget);
-    }
-    if (descendantLines.length > 0 || subtree.truncated) {
       lines.push('   Descendant components:');
       lines.push(...descendantLines);
       if (subtree.truncated) {
-        lines.push(
-          '   - Additional descendant components omitted; see the full A2UI snapshot above.',
-        );
+        const omissionNote =
+          '   - Additional descendant components omitted; see the full A2UI snapshot above.';
+        if (omissionNote.length + 1 <= remainingContextChars) {
+          lines.push(omissionNote);
+          remainingContextChars -= omissionNote.length + 1;
+        } else {
+          omittedContextForBudget = true;
+        }
+      }
+    } else if (subtree.truncated) {
+      const omissionNote =
+        '   - Descendant components may be omitted; see the full A2UI snapshot above.';
+      const noteChars = headerChars + omissionNote.length + 1;
+      if (noteChars <= remainingContextChars) {
+        lines.push('   Descendant components:');
+        lines.push(omissionNote);
+        remainingContextChars -= noteChars;
+      } else {
+        omittedContextForBudget = true;
       }
     }
   }

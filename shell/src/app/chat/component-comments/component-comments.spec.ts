@@ -860,4 +860,161 @@ describe('formatComponentCommentsPrompt', () => {
     );
     expect(formatted.match(/"""/g)).toHaveLength(2);
   });
+
+  it('emits the descendant truncation note when schema limits truncate discovery with zero collected descendants', () => {
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const catalog: Catalog = {
+      catalogId: 'schema-cap-comments',
+      components: {
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    const draft = draftWithComponents([
+      {id: 'root', component: 'ManySlots', p299: 'hidden'},
+      {id: 'hidden', component: 'Text', text: 'Hidden'},
+    ]);
+
+    const formatted = formatComponentCommentsPrompt({
+      prompt: 'Check hidden child',
+      comments: [
+        {surfaceId: 'sample-surface', componentId: 'root', componentType: 'ManySlots', text: 'Fix'},
+      ],
+      draft,
+      catalog,
+    });
+
+    expect(formatted).toContain(
+      '   Current component: {"id":"root","component":"ManySlots","p299":"hidden"}',
+    );
+    expect(formatted).toContain('   Descendant components:');
+    expect(formatted).toContain(
+      '   - Descendant components may be omitted; see the full A2UI snapshot above.',
+    );
+  });
+
+  it('respects remaining prompt budget when a schema-truncated component has zero collected descendants', () => {
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const catalog: Catalog = {
+      catalogId: 'schema-cap-budget',
+      components: {
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    // Fill nearly the entire 24,000-char context budget with the commented component itself
+    // so there is not enough room for the ~106-char zero-descendant truncation block.
+    const padding = 'P'.repeat(MAX_COMPONENT_COMMENTS_PROMPT_CHARS - 200);
+    const draft = draftWithComponents([
+      {id: 'root', component: 'ManySlots', label: padding, p299: 'hidden'},
+      {id: 'hidden', component: 'Text', text: 'Hidden'},
+    ]);
+
+    const formatted = formatComponentCommentsPrompt({
+      prompt: '',
+      comments: [
+        {surfaceId: 'sample-surface', componentId: 'root', componentType: 'ManySlots', text: 'Fix'},
+      ],
+      draft,
+      catalog,
+    });
+
+    expect(formatted).toContain('   Current component: {"id":"root","component":"ManySlots"');
+    expect(formatted).not.toContain('   Descendant components:');
+    expect(formatted).toContain(
+      'Note: Additional component JSON context omitted due to prompt size budget; see the full A2UI snapshot above.',
+    );
+  });
+
+  it('drops the per-comment omission note and sets the footer budget note when descendants fit but the omission note exceeds remaining budget', () => {
+    const childIds = Array.from({length: 26}, (_, index) => `item_${index}`);
+    const baseChildren = childIds.map(id => ({id, component: 'Text', text: id}));
+    // Compute the exact remaining budget when all 25 collected descendants are serialized
+    // with empty padding on item_24, then pad item_24 so < 83 chars remain for the omission note.
+    const measureDraft = draftWithComponents([
+      {id: 'root', component: 'Column', children: childIds},
+      ...baseChildren.slice(0, 24),
+      {id: 'item_24', component: 'Text', text: ''},
+      baseChildren[25],
+    ]);
+    const comment: ComponentComment = {
+      surfaceId: 'sample-surface',
+      componentId: 'root',
+      componentType: 'Column',
+      text: 'Fix',
+    };
+    const baseline = formatComponentCommentsPrompt({
+      prompt: '',
+      comments: [comment],
+      draft: measureDraft,
+      catalog: TEST_CATALOG,
+    });
+    const omissionNote =
+      '   - Additional descendant components omitted; see the full A2UI snapshot above.';
+    const baselineBody = baseline.split('"""\n')[1].split('\n"""')[0];
+    // Body length minus the omissionNote line gives exact used chars before the omission note.
+    const usedWithoutOmissionNote = baselineBody.length - (omissionNote.length + 1);
+    const padLength = MAX_COMPONENT_COMMENTS_PROMPT_CHARS - usedWithoutOmissionNote - 40;
+    const tightDraft = draftWithComponents([
+      {id: 'root', component: 'Column', children: childIds},
+      ...baseChildren.slice(0, 24),
+      {id: 'item_24', component: 'Text', text: 'X'.repeat(padLength)},
+      baseChildren[25],
+    ]);
+
+    const formatted = formatComponentCommentsPrompt({
+      prompt: '',
+      comments: [comment],
+      draft: tightDraft,
+      catalog: TEST_CATALOG,
+    });
+
+    expect(formatted).toContain('"id":"item_0"');
+    expect(formatted).toContain('"id":"item_24"');
+    expect(formatted).not.toContain('Additional descendant components omitted');
+    expect(formatted).toContain(
+      'Note: Additional component JSON context omitted due to prompt size budget; see the full A2UI snapshot above.',
+    );
+  });
+
+  it('emits the zero-descendant omission note when a truncated subtree has all collected descendants already commented', () => {
+    const manyProperties: Record<string, unknown> = {};
+    for (let i = 0; i < 300; i++) {
+      manyProperties[`p${i}`] = {$ref: `${COMMON}/ComponentId`};
+    }
+    const catalog: Catalog = {
+      catalogId: 'schema-cap-deduped-descendant',
+      components: {
+        ManySlots: {properties: manyProperties},
+        Text: {properties: {text: {type: 'string'}}},
+      },
+    };
+    const draft = draftWithComponents([
+      {id: 'root', component: 'ManySlots', p0: 'known', p299: 'hidden'},
+      {id: 'known', component: 'Text', text: 'Known'},
+      {id: 'hidden', component: 'Text', text: 'Hidden'},
+    ]);
+
+    const formatted = formatComponentCommentsPrompt({
+      prompt: '',
+      comments: [
+        {surfaceId: 'sample-surface', componentId: 'root', componentType: 'ManySlots', text: 'A'},
+        {surfaceId: 'sample-surface', componentId: 'known', componentType: 'Text', text: 'B'},
+      ],
+      draft,
+      catalog,
+    });
+
+    expect(formatted).toContain(
+      '   Current component: {"id":"root","component":"ManySlots","p0":"known","p299":"hidden"}\n' +
+        '   Descendant components:\n' +
+        '   - Descendant components may be omitted; see the full A2UI snapshot above.',
+    );
+  });
 });
